@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "check": "runtime_conformance",
+  "status": "mismatch",
+  "scope": {
+    "rule": "RULE-STOCK-001",
+    "environment": "staging",
+    "component": "specbridge-stock-reserve-staging",
+    "deployed_revision": "bbffa079-8344-4edf-97f0-fc54642744cc",
+    "observed_at": "2026-12-20T22:31:54Z",
+    "source": {
+      "kind": "cloudflare-workers-queues/1",
+      "ref": "Cloudflare API export of specbridge-stock-reserve-staging (staging)"
+    },
+    "evaluated_at": "2026-12-20T22:35:00Z"
+  },
+  "evidence_problems": [],
+  "items": [
+    {
+      "id": "delivery",
+      "rule": "RULE-STOCK-001",
+      "design": {
+        "value": "once",
+        "file": "docs/architecture.md",
+        "line": 3
+      },
+      "model": {
+        "value": "once",
+        "file": "docs/rules/stock.md",
+        "line": 3
+      },
+      "model_note": "ルール宣言の注釈値。Lean定理が配送履歴を扱うことは検証していない。",
+      "observed": {
+        "value": "at_least_once",
+        "basis": "provider_contract",
+        "evidence": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/",
+        "depends_on": [
+          {
+            "fact": "queue_consumer",
+            "value": [
+              "specbridge-stock-reservations-staging"
+            ],
+            "basis": "config",
+            "evidence": "Queues API: worker consumer script_name=specbridge-stock-reserve-staging on queue(s) specbridge-stock-reservations-staging"
+          }
+        ]
+      },
+      "status": "mismatch",
+      "differences": [
+        "design=once, observed=at_least_once",
+        "model=once, observed=at_least_once"
+      ],
+      "witness": "在庫2・予約数1で業務ID Aの効果を適用 → ACKが失われる → Aを再受信 → 再度減算し在庫0。在庫は非負のままなので「非負」の定理はこの履歴を排除しない。",
+      "proposal": "モデルに業務IDと再配信履歴を導入し、実装では重複記録と減算を同じ原子的な境界に置く。設計文書の delivery だけを書き換えても、モデル側の前提が残る限り不一致のまま。"
+    },
+    {
+      "id": "effect_once_under_redelivery",
+      "rule": "RULE-STOCK-001",
+      "status": "unverified",
+      "reason": "再配信があっても業務効果が1回であることは、設定やプロバイダー契約からは判定できない。ACK前のコミット、重複記録と在庫更新の原子性、再起動後の回復は障害注入と永続化の証拠が必要。",
+      "proposal": "2回配送しても業務効果が1回であることを別試験で確認する。未実施の対策を確認済みとしない。"
+    }
+  ],
+  "limits": "検査した項目と取得した配備リビジョンの範囲での判定。本番リリース許可ではない。"
+}

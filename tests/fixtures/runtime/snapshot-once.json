@@ -1,0 +1,20 @@
+{
+  "schema": "specbridge.runtime-snapshot/1",
+  "environment": "staging",
+  "context": "stock",
+  "component": "stock-reserve-worker",
+  "deployed_revision": "rev-0002",
+  "observed_at": "2026-12-20T12:00:00Z",
+  "source": {
+    "kind": "fixture",
+    "ref": "synthetic: worker invoked synchronously without a queue consumer"
+  },
+  "facts": {
+    "delivery": {
+      "status": "observed",
+      "value": "once",
+      "basis": "config",
+      "evidence": "synthetic fixture: no queue consumer, direct invocation only"
+    }
+  }
+}

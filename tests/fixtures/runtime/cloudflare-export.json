@@ -1,0 +1,22 @@
+{
+  "schema": "specbridge.cloudflare-export/1",
+  "environment": "staging",
+  "script_name": "stock-reserve-worker",
+  "retrieved_at": "2026-12-20T12:00:00Z",
+  "queues": [
+    {
+      "queue_name": "stock-reservations",
+      "consumers": [
+        {"type": "worker", "script_name": "stock-reserve-worker", "dead_letter_queue": "", "settings": {"batch_size": 10, "max_retries": 3}}
+      ]
+    },
+    {
+      "queue_name": "audit-log",
+      "consumers": [{"type": "worker", "script_name": "audit-writer", "dead_letter_queue": "", "settings": {}}]
+    }
+  ],
+  "deployments": [
+    {"id": "dep-0002", "created_on": "2026-12-19T08:00:00Z", "versions": [{"version_id": "rev-0002", "percentage": 100}]},
+    {"id": "dep-0001", "created_on": "2026-12-10T08:00:00Z", "versions": [{"version_id": "rev-0001", "percentage": 100}]}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "runtime_target",
+  "rule": "RULE-STOCK-001",
+  "environment": "staging",
+  "component": "stock-reserve-worker",
+  "max_age_seconds": 86400,
+  "checks": ["delivery"]
+}
