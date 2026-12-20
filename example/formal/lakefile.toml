@@ -1,0 +1,10 @@
+name = "specbridge_example"
+defaultTargets = ["SpecBridge", "oracle"]
+
+[[lean_lib]]
+name = "SpecBridge"
+roots = ["SpecBridge.Reservation"]
+
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"

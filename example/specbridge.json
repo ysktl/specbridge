@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "requirements": "docs/requirements.md",
+  "architecture": "docs/architecture.md",
+  "rules": ["docs/rules/stock.md"]
+}

@@ -1,0 +1,62 @@
+# SpecBridge（仮称） v0.1.0
+
+**Large規模の設計文書から、設計の不一致を指摘し、Lean 4の証明とC／Scala 3（Kyo）の証跡を分離して追うためのOSSスターター。** Leanのビルドが通っても、要求の取り違えや、実行環境の想定漏れはなくならない。SpecBridgeはこの差を最初に検査する。自然言語の自動証明器でも、汎用コードジェネレータでもない。
+
+## すぐ試す
+
+Python 3.11以降。設計リントの実行時依存は標準ライブラリのみ。リントは対象プロジェクトのコードを実行しない。
+
+```sh
+python3 -m unittest discover -s tests -v
+
+# 意図的に不一致のない参照設計。終了 0 は設計リントのみ。
+python3 -m specbridge example
+
+# 同じ要求・Lean・C・Scalaのまま、想定するアーキテクチャだけ変更。終了 1 が期待値。
+python3 -m specbridge example --config specbridge-drift.json --format json
+```
+
+終了値は 0 = 既知の設計差分なし、1 = 指摘あり、2 = 入力不正／未対応。0は「証明済み」「本番投入可」を意味しない。JSONは `schema: 1`。診断結果には `code`、`rule`、`file`、`line`、`reason`、`witness`、`proposal` があり、報告だけでソースを書き換えない。
+
+| 検出するずれ | 例 |
+| --- | --- |
+| 配送と重複処理 | 単回配送を前提とした定理と、再配送されるキュー。原子的な業務ID記録がない。 |
+| ACK・コミット・回復の順序 | 成功応答後、コミット前のクラッシュがモデル外。 |
+| 並行性と更新の原子性 | 直列モデルのまま複数ワーカーへ移行。読み取りと更新が別操作。 |
+| 数値境界と要求 | Cの宣言上限またはモデルの上限が、要求範囲より狭い。 |
+| トレーサビリティ | 要求IDにルールがつながらない。リンク先のパスが存在しない場合は入力不正。 |
+
+### Lean → C → Scala/Kyo を縦断する
+
+Linuxでの実行を想定。Lean 4のバージョンは `example/formal/lean-toolchain`。C11コンパイラ、JDK 21、Scala CLIが必要。依存バージョンはScalaソースで固定。
+
+```sh
+python3 scripts/verify_demo.py
+# Scala CLIをjarで取得した場合
+python3 scripts/verify_demo.py --scala-cli-jar /path/to/scala-cli.jar
+# Scala/Kyoを実行しない明示的な縮退モード
+python3 scripts/verify_demo.py --lean-c-only
+```
+
+1. 独立したLakeプロジェクトで定理2件をビルド。指定定理の推移的公理を監査し `sorryAx` や独自公理を認めない。
+2. **Leanから生成していない受入例5件**を実行可能モデルと照合する。
+3. Leanをオラクルとして実行し、在庫・要求数それぞれ0〜16の全289組のC出力を比較する。
+4. Scala/Kyoが同じCバイナリを別プロセスで起動し、終了状態・件数・順序・各値をLeanと比較する。
+
+これは有限領域での実行照合。一般のCの完全正当性、FFIの安全性、分散ワーカーの耐久性は証明していない。デモは意図的に、証明可能な純粋な計算コアと、別途運用証拠が必要な境界を分けている。
+
+## docs-template との対応
+
+- [docs-template Large](https://github.com/ysktl/docs-template/tree/main/large) の `requirements.md` で FR/NFR IDと受入条件を管理。既存テンプレートの表の先頭列、またはIDで始まる見出しを読み取る。
+- `architecture.md` の宣言、`docs/rules/` のルール、`traceability.md` の証跡を別管理。実装詳細は `docs/specs/`、設計判断は `docs/adr/` に置く。
+- 添付アイデア書の通り、`formal/` を独立したLakeプロジェクトとし、Stable IDからLean定理・C関数・Scala入口へつなぐ。CLIが現時点で検証するのは参照先の**ファイルの実在**まで。一般のシンボル照会は未実装で、デモの定理2件だけ別監査する。
+- `example/` は取り込み可能な最小例であり、Largeテンプレート一式を置き換えるものではない。
+
+[設計と本番化の計画](docs/architecture.md) · [入力契約と診断](docs/specs/contract-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
+
+## 非目標と導入上の注意
+
+- 漏れのない意味理解や、Markdownからの自動コード生成を保証しない。設計リントは、**構造化して宣言済みの事実**と組み込みルールに限定する。検出範囲外は未評価。
+- 実行中のデプロイメントを観測しない。事実の抽出アダプタ、依存グラフ、変更影響の増分検査、強制レビュー、SARIFは本番化計画であり未実装。
+- `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
+- [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。
