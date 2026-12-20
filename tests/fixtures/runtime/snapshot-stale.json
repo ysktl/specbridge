@@ -1,0 +1,43 @@
+{
+  "schema": "specbridge.runtime-snapshot/1",
+  "environment": "staging",
+  "context": "stock",
+  "component": "stock-reserve-worker",
+  "deployed_revision": "rev-0002",
+  "observed_at": "2026-12-18T12:00:00Z",
+  "source": {
+    "kind": "cloudflare-workers-queues/1",
+    "ref": "Cloudflare API export of stock-reserve-worker (staging)"
+  },
+  "facts": {
+    "queue_consumer": {
+      "status": "observed",
+      "value": [
+        "stock-reservations"
+      ],
+      "basis": "config",
+      "evidence": "Queues API: worker consumer script_name=stock-reserve-worker on queue(s) stock-reservations"
+    },
+    "delivery": {
+      "status": "observed",
+      "value": "at_least_once",
+      "basis": "provider_contract",
+      "evidence": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/",
+      "depends_on": [
+        "queue_consumer"
+      ]
+    },
+    "acknowledgement": {
+      "status": "unknown",
+      "reason": "設定からは、アプリがACKより先にコミットしたかを判定できない。"
+    },
+    "dedup": {
+      "status": "unknown",
+      "reason": "設定からは、重複記録と在庫更新が原子的かを判定できない。"
+    },
+    "recovery": {
+      "status": "unknown",
+      "reason": "設定からは、再起動後に受理済みの予約を回復できるかを判定できない。"
+    }
+  }
+}

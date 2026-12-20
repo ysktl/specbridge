@@ -1,4 +1,4 @@
-# SpecBridge（仮称） v0.1.0
+# SpecBridge（仮称） v0.2.0.dev0
 
 **Large規模の設計文書から、設計の不一致を指摘し、Lean 4の証明とC／Scala 3（Kyo）の証跡を分離して追うためのOSSスターター。** Leanのビルドが通っても、要求の取り違えや、実行環境の想定漏れはなくならない。SpecBridgeはこの差を最初に検査する。自然言語の自動証明器でも、汎用コードジェネレータでもない。
 
@@ -26,6 +26,21 @@ python3 -m specbridge example --config specbridge-drift.json --format json
 | 数値境界と要求 | Cの宣言上限またはモデルの上限が、要求範囲より狭い。 |
 | トレーサビリティ | 要求IDにルールがつながらない。リンク先のパスが存在しない場合は入力不正。 |
 
+### 配備の事実と照合する（v0.2 プレビュー）
+
+設計文書とLeanの前提を、配備から取得した事実と別々に比べる。設計リントとは別の結果として表示する。
+
+```sh
+# 再配信ありの配備（Cloudflare Queuesのエクスポートを正規化したfixture）。終了 1 が期待値。
+python3 -m specbridge compare-runtime example --target runtime/stock-staging.json \
+  --snapshot tests/fixtures/runtime/snapshot-redelivery.json --now 2026-12-21T00:00:00Z
+
+# 読み取り専用エクスポート → スナップショット（ネットワーク接続なし）
+python3 -m specbridge normalize-cloudflare tests/fixtures/runtime/cloudflare-export.json --context stock
+```
+
+終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。**現時点の確認はfixtureのみ**。検証環境の実エクスポートでの確認は未実施。
+
 ### Lean → C → Scala/Kyo を縦断する
 
 Linuxでの実行を想定。Lean 4のバージョンは `example/formal/lean-toolchain`。C11コンパイラ、JDK 21、Scala CLIが必要。依存バージョンはScalaソースで固定。
@@ -52,11 +67,11 @@ python3 scripts/verify_demo.py --lean-c-only
 - 添付アイデア書の通り、`formal/` を独立したLakeプロジェクトとし、Stable IDからLean定理・C関数・Scala入口へつなぐ。CLIが現時点で検証するのは参照先の**ファイルの実在**まで。一般のシンボル照会は未実装で、デモの定理2件だけ別監査する。
 - `example/` は取り込み可能な最小例であり、Largeテンプレート一式を置き換えるものではない。
 
-[設計と本番化の計画](docs/architecture.md) · [入力契約と診断](docs/specs/contract-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
+[設計と本番化の計画](docs/architecture.md) · [入力契約と診断](docs/specs/contract-v1.md) · [配備スナップショット](docs/specs/runtime-snapshot-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
 
 ## 非目標と導入上の注意
 
 - 漏れのない意味理解や、Markdownからの自動コード生成を保証しない。設計リントは、**構造化して宣言済みの事実**と組み込みルールに限定する。検出範囲外は未評価。
-- 実行中のデプロイメントを観測しない。事実の抽出アダプタ、依存グラフ、変更影響の増分検査、強制レビュー、SARIFは本番化計画であり未実装。
+- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。依存グラフ、変更影響の増分検査、強制レビュー、SARIFは本番化計画であり未実装。
 - `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
 - [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。

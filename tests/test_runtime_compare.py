@@ -1,0 +1,176 @@
+"""Runtime snapshot v1: design, model and observed deployment are compared independently."""
+import contextlib
+import hashlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from specbridge.__main__ import main
+from specbridge.adapters import cloudflare_queues
+from specbridge.core import Invalid
+from scripts.export_cloudflare import export
+
+REPO = Path(__file__).resolve().parents[1]
+EXAMPLE = REPO / "example"
+FIXTURES = REPO / "tests/fixtures/runtime"
+NOW = "2026-12-21T00:00:00Z"
+TARGET = "runtime/stock-staging.json"
+
+
+def run(args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(args)
+    return code, out.getvalue(), err.getvalue()
+
+
+class RuntimeCompareTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve() / "example"
+        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+
+    def compare(self, snapshot, *extra, root=None):
+        code, out, err = run(["compare-runtime", str(root or self.root), "--target", TARGET,
+                              "--snapshot", str(FIXTURES / snapshot), "--now", NOW, "--format", "json", *extra])
+        return code, (json.loads(out) if out else None), err
+
+    def items(self, report):
+        return {i["id"]: i["status"] for i in report["items"]}
+
+    def set_delivery(self, design=None, model=None):
+        if design:
+            p = self.root / "docs/architecture.md"
+            p.write_text(p.read_text().replace('"delivery": "once"', f'"delivery": "{design}"'))
+        if model:
+            p = self.root / "docs/rules/stock.md"
+            p.write_text(p.read_text().replace('"delivery": "once"', f'"delivery": "{model}"'))
+
+    def test_all_three_agree_matches_only_observed_scope(self):
+        code, report, _ = self.compare("snapshot-once.json")
+        self.assertEqual((code, report["status"]), (0, "match"))
+        self.assertEqual(self.items(report), {"delivery": "match"})
+        self.assertIn("本番リリース許可ではない", report["limits"])
+
+    def test_redelivery_is_mismatch_without_touching_proof_or_code(self):
+        tracked = [self.root / p for p in ("formal/SpecBridge/Reservation.lean", "native/reserve.c", "scala/Check.scala")]
+        before = [hashlib.sha256(p.read_bytes()).hexdigest() for p in tracked]
+        self.assertEqual(run([str(self.root)])[0], 0, "design lint alone stays green")
+        code, report, _ = self.compare("snapshot-redelivery.json")
+        self.assertEqual(code, 1)
+        delivery = report["items"][0]
+        self.assertEqual(delivery["status"], "mismatch")
+        self.assertEqual(delivery["differences"], ["design=once, observed=at_least_once",
+                                                   "model=once, observed=at_least_once"])
+        self.assertEqual(delivery["observed"]["basis"], "provider_contract")
+        self.assertEqual(delivery["observed"]["depends_on"][0]["basis"], "config")
+        self.assertIn("ACKが失われる", delivery["witness"])
+        self.assertEqual(self.items(report)["effect_once_under_redelivery"], "unverified")
+        self.assertEqual(report["scope"]["deployed_revision"], "rev-0002")
+        self.assertEqual(before, [hashlib.sha256(p.read_bytes()).hexdigest() for p in tracked])
+
+    def test_patching_only_the_design_document_still_mismatches(self):
+        self.set_delivery(design="at_least_once")
+        code, report, _ = self.compare("snapshot-redelivery.json")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["items"][0]["differences"], ["model=once, observed=at_least_once"])
+
+    def test_changing_both_annotations_leaves_effect_unverified(self):
+        self.set_delivery(design="at_least_once", model="at_least_once")
+        code, report, _ = self.compare("snapshot-redelivery.json")
+        self.assertEqual(code, 3)
+        self.assertEqual(self.items(report), {"delivery": "match", "effect_once_under_redelivery": "unverified"})
+        self.assertIn("Lean定理が配送履歴を扱うことは検証していない", report["items"][0]["model_note"])
+
+    def test_unusable_evidence_is_never_a_match(self):
+        cases = {
+            "missing": ("snapshot-missing-delivery.json", ()),
+            "stale": ("snapshot-stale.json", ()),
+            "other environment": ("snapshot-other-environment.json", ()),
+            "other revision": ("snapshot-once.json", ("--revision", "rev-9999")),
+            "future": ("snapshot-once.json", ("--now", "2026-12-20T00:00:00Z")),
+        }
+        for label, (snapshot, extra) in cases.items():
+            with self.subTest(label):
+                code, report, _ = self.compare(snapshot, *extra)
+                self.assertEqual((code, report["status"]), (3, "unverified"))
+                self.assertNotIn("match", self.items(report).values())
+        _, report, _ = self.compare("snapshot-other-environment.json")
+        self.assertNotIn("observed", report["items"][0], "out-of-scope facts are not reused")
+
+    def test_mismatch_wins_over_unverified_exit_code(self):
+        code, report, _ = self.compare("snapshot-redelivery.json")
+        self.assertEqual(code, 1)
+        self.assertEqual(set(self.items(report).values()), {"mismatch", "unverified"})
+
+    def test_invalid_snapshots_are_input_errors(self):
+        for name in ("invalid-no-revision.json", "invalid-contract-without-config.json", "invalid-null-default.json"):
+            with self.subTest(name):
+                code, report, err = self.compare(name)
+                self.assertEqual((code, report), (2, None))
+                self.assertIn("input error", err)
+
+    def test_same_fixture_twice_is_identical(self):
+        first = run(["compare-runtime", str(self.root), "--target", TARGET, "--snapshot",
+                     str(FIXTURES / "snapshot-redelivery.json"), "--now", NOW])
+        second = run(["compare-runtime", str(self.root), "--target", TARGET, "--snapshot",
+                      str(FIXTURES / "snapshot-redelivery.json"), "--now", NOW])
+        self.assertEqual(first, second)
+        self.assertEqual(self.compare("snapshot-redelivery.json"), self.compare("snapshot-redelivery.json"))
+
+    def test_v01_lint_command_is_unchanged(self):
+        self.assertEqual(run([str(self.root)])[0], 0)
+        self.assertEqual(run([str(self.root), "--config", "specbridge-drift.json"])[0], 1)
+
+
+class CloudflareAdapterTests(unittest.TestCase):
+    def export_fixture(self):
+        return json.loads((FIXTURES / "cloudflare-export.json").read_text())
+
+    def test_normalized_export_matches_snapshot_fixture(self):
+        expected = json.loads((FIXTURES / "snapshot-redelivery.json").read_text())
+        self.assertEqual(cloudflare_queues.normalize(self.export_fixture(), "stock"), expected)
+
+    def test_contract_alone_does_not_establish_delivery(self):
+        data = self.export_fixture()
+        data["queues"] = [q for q in data["queues"] if q["queue_name"] != "stock-reservations"]
+        snapshot = cloudflare_queues.normalize(data, "stock")
+        self.assertEqual(snapshot["facts"]["delivery"]["status"], "unknown")
+        self.assertNotIn("queue_consumer", snapshot["facts"])
+
+    def test_config_cannot_vouch_for_idempotency_or_durability(self):
+        facts = cloudflare_queues.normalize(self.export_fixture(), "stock")["facts"]
+        for key in ("acknowledgement", "dedup", "recovery"):
+            self.assertEqual(facts[key]["status"], "unknown")
+
+    def test_split_deployment_is_rejected(self):
+        data = self.export_fixture()
+        data["deployments"][0]["versions"] = [{"version_id": "a", "percentage": 90},
+                                              {"version_id": "b", "percentage": 10}]
+        with self.assertRaisesRegex(Invalid, "splits traffic"):
+            cloudflare_queues.normalize(data, "stock")
+
+    def test_export_keeps_only_whitelisted_fields(self):
+        responses = {
+            "/accounts/acc/queues": {"success": True, "result_info": {"total_pages": 1}, "result": [{
+                "queue_name": "stock-reservations", "queue_id": "q1", "created_on": "x",
+                "consumers": [{"type": "worker", "script_name": "w", "consumer_id": "c1",
+                               "settings": {"max_retries": 3, "unknown_secret": "s"}}]}]},
+            "/accounts/acc/workers/scripts/w/deployments": {"success": True, "result": {"deployments": [{
+                "id": "d1", "created_on": "2026-12-19T08:00:00Z", "author_email": "someone@example.com",
+                "annotations": {"workers/message": "m"}, "source": "wrangler", "strategy": "percentage",
+                "versions": [{"version_id": "v1", "percentage": 100}]}]}},
+        }
+        data = export("acc", "w", "staging", "token", fetch=lambda path, token, query=None: responses[path])
+        raw = json.dumps(data)
+        for leaked in ("someone@example.com", "unknown_secret", "token", "acc", "annotations", "consumer_id"):
+            self.assertNotIn(leaked, raw)
+        self.assertEqual(cloudflare_queues.normalize(data, "stock")["deployed_revision"], "v1")
+
+
+if __name__ == "__main__":
+    unittest.main()
