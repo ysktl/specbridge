@@ -9,8 +9,8 @@
 | Lakeビルドと定理監査 | 定理2件。依存公理はプロジェクトの許可集合 `propext` / `Quot.sound` 内。 |
 | 要求の独立した例 | 5件がLeanのモデルと一致。業務担当者の承認を得た仕様ではなく、デモ用の別管理例。 |
 | Lean → C → Scala/Kyo | 在庫と要求数が各0〜16の全289組で一致。 |
-| 配備スナップショット照合（v0.2） | fixtureで確認。3者一致、再配信による不一致、設計だけの修正、注釈の両方変更、欠落・期限切れ・環境／リビジョン違い、入力不正、決定性、Cloudflareエクスポートの正規化と許可フィールド。CLI全体で27件成功。 |
-| 検証環境の実エクスポート | 未実施（fixtureのみ）。接続先のCloudflareアカウントにキューがなく、取得対象の検証用配備がない。v0.2の完了条件は未達。 |
+| 配備スナップショット照合（v0.2） | fixtureで確認。3者一致、再配信による不一致、設計だけの修正、注釈の両方変更、欠落・期限切れ・環境／リビジョン違い、入力不正、決定性、Cloudflareエクスポートの正規化と許可フィールド。CLI全体で28件成功。 |
+| 検証環境の実エクスポート | 1件確認（2026-12-20T22:31:54Z 取得、環境 `staging`、Worker `specbridge-stock-reserve-staging`、配備リビジョン `bbffa079-8344-4edf-97f0-fc54642744cc`）。Queue `specbridge-stock-reservations-staging` の consumer であることを設定から観測し、公式契約により `at_least_once`。設計・モデルの `once` と不一致（exit 1）、`effect_once_under_redelivery` は未評価。取得には読み取り専用トークン（Workers Scripts Read + Queues Read）を使用。証跡は [example/runtime/evidence/](../../example/runtime/evidence/)。この Worker はメッセージを ACK するだけの検証用で、在庫処理は実装していない。 |
 | 本番の配備・耐久性・並行性・ABI適合 | 未検証。 |
 
 再現コマンドは [README](../../README.md) を参照。

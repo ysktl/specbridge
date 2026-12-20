@@ -43,7 +43,13 @@ def list_queues(account, token, fetch=get):
         page += 1
 
 
+def consumer_script(consumer):
+    return consumer.get("script_name") or consumer.get("script")
+
+
 def whitelist(environment, script, queues, deployments, retrieved_at):
+    # Only queues this script consumes: other queue names in the account are not evidence for it.
+    queues = [q for q in queues if any(consumer_script(c) == script for c in q.get("consumers") or [])]
     return {
         "schema": "specbridge.cloudflare-export/1",
         "environment": environment,
@@ -53,7 +59,7 @@ def whitelist(environment, script, queues, deployments, retrieved_at):
             "queue_name": q["queue_name"],
             "consumers": [{
                 "type": c.get("type"),
-                "script_name": c.get("script_name") or c.get("script"),
+                "script_name": consumer_script(c),
                 "dead_letter_queue": c.get("dead_letter_queue", ""),
                 "settings": {k: v for k, v in (c.get("settings") or {}).items() if k in CONSUMER_SETTINGS},
             } for c in q.get("consumers") or []],

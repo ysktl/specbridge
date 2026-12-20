@@ -39,7 +39,7 @@ python3 -m specbridge compare-runtime example --target runtime/stock-staging.jso
 python3 -m specbridge normalize-cloudflare tests/fixtures/runtime/cloudflare-export.json --context stock
 ```
 
-終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。**現時点の確認はfixtureのみ**。検証環境の実エクスポートでの確認は未実施。
+終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。検証環境（Cloudflare Workers + Queues、`staging`）の読み取り専用エクスポート1件でも確認済み。証跡は [example/runtime/evidence/](example/runtime/evidence/) にあり、記録時刻を `--now` に渡すと再現できる。
 
 ### Lean → C → Scala/Kyo を縦断する
 

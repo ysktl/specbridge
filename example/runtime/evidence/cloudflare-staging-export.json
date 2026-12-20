@@ -1,0 +1,36 @@
+{
+  "schema": "specbridge.cloudflare-export/1",
+  "environment": "staging",
+  "script_name": "specbridge-stock-reserve-staging",
+  "retrieved_at": "2026-12-20T22:31:54Z",
+  "queues": [
+    {
+      "queue_name": "specbridge-stock-reservations-staging",
+      "consumers": [
+        {
+          "type": "worker",
+          "script_name": "specbridge-stock-reserve-staging",
+          "dead_letter_queue": "",
+          "settings": {
+            "batch_size": 10,
+            "max_retries": 3,
+            "max_wait_time_ms": 5000,
+            "retry_delay": 0
+          }
+        }
+      ]
+    }
+  ],
+  "deployments": [
+    {
+      "id": "7b7a0a92-dd41-4026-a3c7-de926b3ebbaa",
+      "created_on": "2026-12-20T22:27:09.72295Z",
+      "versions": [
+        {
+          "version_id": "bbffa079-8344-4edf-97f0-fc54642744cc",
+          "percentage": 100
+        }
+      ]
+    }
+  ]
+}

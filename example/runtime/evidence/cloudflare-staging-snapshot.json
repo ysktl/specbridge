@@ -1,0 +1,43 @@
+{
+  "schema": "specbridge.runtime-snapshot/1",
+  "environment": "staging",
+  "context": "stock",
+  "component": "specbridge-stock-reserve-staging",
+  "deployed_revision": "bbffa079-8344-4edf-97f0-fc54642744cc",
+  "observed_at": "2026-12-20T22:31:54Z",
+  "source": {
+    "kind": "cloudflare-workers-queues/1",
+    "ref": "Cloudflare API export of specbridge-stock-reserve-staging (staging)"
+  },
+  "facts": {
+    "queue_consumer": {
+      "status": "observed",
+      "value": [
+        "specbridge-stock-reservations-staging"
+      ],
+      "basis": "config",
+      "evidence": "Queues API: worker consumer script_name=specbridge-stock-reserve-staging on queue(s) specbridge-stock-reservations-staging"
+    },
+    "delivery": {
+      "status": "observed",
+      "value": "at_least_once",
+      "basis": "provider_contract",
+      "evidence": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/",
+      "depends_on": [
+        "queue_consumer"
+      ]
+    },
+    "acknowledgement": {
+      "status": "unknown",
+      "reason": "設定からは、アプリがACKより先にコミットしたかを判定できない。"
+    },
+    "dedup": {
+      "status": "unknown",
+      "reason": "設定からは、重複記録と在庫更新が原子的かを判定できない。"
+    },
+    "recovery": {
+      "status": "unknown",
+      "reason": "設定からは、再起動後に受理済みの予約を回復できるかを判定できない。"
+    }
+  }
+}

@@ -66,7 +66,7 @@ JSON出力は `schema: 1`、`check: runtime_conformance`、`status`、`scope`、
 
 ## アダプタ1号：Cloudflare Workers + Queues
 
-1. `scripts/export_cloudflare.py` が読み取り専用APIトークン（`Workers Scripts Read` と `Queues Read` 程度）でキュー一覧とワーカーの配備一覧を取得し、**許可したフィールドだけ**を書き出す。資格情報、アカウントID、配備者、注釈、キューのメッセージ本文は要求も出力もしない。
+1. `scripts/export_cloudflare.py` が読み取り専用APIトークン（`Workers Scripts Read` と `Queues Read` 程度）でキュー一覧とワーカーの配備一覧を取得し、**許可したフィールドだけ**を書き出す。対象ワーカーがconsumerでないキューは名前も書き出さない。資格情報、アカウントID、配備者、注釈、キューのメッセージ本文は要求も出力もしない。
 2. `python3 -m specbridge normalize-cloudflare export.json --context stock` がネットワークに接続せずにスナップショットへ正規化する。CIはこのエクスポートだけで再現できる。
 
 正規化の規則：

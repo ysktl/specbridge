@@ -159,7 +159,8 @@ class CloudflareAdapterTests(unittest.TestCase):
             "/accounts/acc/queues": {"success": True, "result_info": {"total_pages": 1}, "result": [{
                 "queue_name": "stock-reservations", "queue_id": "q1", "created_on": "x",
                 "consumers": [{"type": "worker", "script_name": "w", "consumer_id": "c1",
-                               "settings": {"max_retries": 3, "unknown_secret": "s"}}]}]},
+                               "settings": {"max_retries": 3, "unknown_secret": "s"}}]},
+                {"queue_name": "unrelated-billing", "consumers": [{"type": "worker", "script_name": "other"}]}]},
             "/accounts/acc/workers/scripts/w/deployments": {"success": True, "result": {"deployments": [{
                 "id": "d1", "created_on": "2026-12-19T08:00:00Z", "author_email": "someone@example.com",
                 "annotations": {"workers/message": "m"}, "source": "wrangler", "strategy": "percentage",
@@ -167,9 +168,27 @@ class CloudflareAdapterTests(unittest.TestCase):
         }
         data = export("acc", "w", "staging", "token", fetch=lambda path, token, query=None: responses[path])
         raw = json.dumps(data)
-        for leaked in ("someone@example.com", "unknown_secret", "token", "acc", "annotations", "consumer_id"):
+        for leaked in ("someone@example.com", "unknown_secret", "token", "acc", "annotations", "consumer_id",
+                       "unrelated-billing"):
             self.assertNotIn(leaked, raw)
         self.assertEqual(cloudflare_queues.normalize(data, "stock")["deployed_revision"], "v1")
+
+
+class StagingEvidenceTests(unittest.TestCase):
+    """Replays the committed read-only export from the Cloudflare staging deployment."""
+    EVIDENCE = EXAMPLE / "runtime/evidence"
+
+    def test_live_export_replays_to_committed_snapshot_and_report(self):
+        export_data = json.loads((self.EVIDENCE / "cloudflare-staging-export.json").read_text())
+        snapshot = json.loads((self.EVIDENCE / "cloudflare-staging-snapshot.json").read_text())
+        self.assertEqual(cloudflare_queues.normalize(export_data, "stock"), snapshot)
+        report = json.loads((self.EVIDENCE / "cloudflare-staging-report.json").read_text())
+        code, out, _ = run(["compare-runtime", str(EXAMPLE), "--target", "runtime/cloudflare-staging.json",
+                            "--snapshot", str(self.EVIDENCE / "cloudflare-staging-snapshot.json"),
+                            "--revision", report["scope"]["deployed_revision"],
+                            "--now", report["scope"]["evaluated_at"], "--format", "json"])
+        self.assertEqual((code, json.loads(out)), (1, report))
+        self.assertEqual(report["items"][0]["observed"]["depends_on"][0]["basis"], "config")
 
 
 if __name__ == "__main__":
