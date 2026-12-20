@@ -184,6 +184,11 @@ def analyze(rule, arch, path, line):
             add("SPEC001", "Leanモデルの宣言は単回配送。運用側は再配信あり。",
                 "同じ業務IDを2回渡す履歴が証明の対象外。",
                 "業務ID・処理済み状態・再配信遷移をLeanに追加し、適用回数が1以下であることを証明。")
+    if intent["at_most_one_effect"] and arch["acknowledgement"] == "before_commit" \
+            and arch["recovery"] == "replay" and arch["dedup"] != "atomic_with_stock":
+        add("ARCH004", f'{arch["context"]}: recovery=replay, dedup={arch["dedup"]}',
+            "Aを受理してジャーナルに記録 → 在庫を減算 → 完了記録の前にクラッシュ → 回復時にAを再実行してもう一度減算。単回配送でも起きる。",
+            "再実行前に効果の有無を判定できるよう、業務IDの記録と在庫更新を同一の原子的処理にする。")
     if intent["no_lost_acknowledged"] and arch["acknowledgement"] == "before_commit":
         if arch["recovery"] != "replay":
             add("ARCH002", "ACKがコミットより先で、再実行がない。",

@@ -78,7 +78,32 @@ def normalize_cloudflare_cmd(argv):
     return 0
 
 
-COMMANDS = {"compare-runtime": compare_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd}
+def explore_histories_cmd(argv):
+    from . import histories
+    parser = argparse.ArgumentParser(
+        prog="specbridge explore-histories",
+        description="Search failure histories (redelivery, lost ACK, crash, replay, concurrency) of the declared "
+                    "architecture within bounds. Exit: 0 none within bounds, 1 counterexample, 2 invalid input.")
+    parser.add_argument("root", type=Path, help="project root")
+    parser.add_argument("--bounds", required=True, help="repository-relative history bounds file")
+    parser.add_argument("--config", default="specbridge.json")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+    try:
+        root = args.root.resolve(strict=True)
+        report = histories.explore_histories(load_project(root, args.config), args.bounds, root)
+    except ERRORS as exc:
+        print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    if args.format == "json":
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(histories.render_text(report))
+    return 1 if report["status"] == "counterexamples" else 0
+
+
+COMMANDS = {"compare-runtime": compare_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
+            "explore-histories": explore_histories_cmd}
 
 
 def main(argv=None):
