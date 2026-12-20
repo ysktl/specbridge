@@ -50,7 +50,7 @@ python3 -m specbridge explore-histories example --bounds histories/stock.json   
 python3 -m specbridge explore-histories example --bounds histories/stock.json --config specbridge-drift.json   # 終了 1
 ```
 
-終了値は 0 = 範囲内に反例なし、1 = 反例あり、2 = 入力不正。設計リントの `ARCH001`〜`ARCH004` とは、アーキテクチャ値の全96通りで検出結果が一致することをテストで確認している。詳細は [Failure histories v1](docs/specs/failure-histories-v1.md)。
+参照ワーカー（SQLite、1トランザクションで重複記録と減算）には `python3 scripts/inject_faults.py` で同じ範囲の障害（クラッシュ点・ACK消失）を実プロセスに注入する。終了値は 0 = 範囲内に反例なし、1 = 反例あり、2 = 入力不正。設計リントの `ARCH001`〜`ARCH004` とは、アーキテクチャ値の全96通りで検出結果が一致することをテストで確認している。詳細は [Failure histories v1](docs/specs/failure-histories-v1.md)。
 
 ### Lean → C → Scala/Kyo を縦断する
 

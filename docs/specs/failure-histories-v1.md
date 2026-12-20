@@ -53,8 +53,25 @@ python3 -m specbridge explore-histories example --bounds histories/stock.json --
 
 `SPEC00x` はLeanモデルの宣言と運用の差であり、探索の対象外。
 
+## 障害注入（参照ワーカー）
+
+探索はモデルの検査なので、実装は別に確かめる。`scripts/inject_faults.py` は同梱の参照ワーカー [example/service/reserve_worker.py](../../example/service/reserve_worker.py) を実プロセスとして起動し、共有のSQLiteファイルに対して障害を注入する。`verify_demo.py` と同じく同梱サンプル専用で、信頼していないコードには使わない。
+
+```sh
+python3 scripts/inject_faults.py                     # 終了 0（全範囲で114通り、約20秒）
+python3 scripts/inject_faults.py --worker tests/fixtures/service/reserve_worker_separate.py   # 終了 1
+```
+
+- 参照ワーカーは、業務IDの記録と条件付き減算を1トランザクションで行い、コミット後に応答（＝ACK）する。探索で反例のない設計（`at_least_once` / `atomic_with_stock` / `after_commit` / `atomic_conditional`）に対応する。
+- ワーカーは `fault-points` で障害点を申告する。`SPECBRIDGE_FAULT=<点>` のとき、その点で `os._exit` する。
+- スクリプトはat-least-onceキューを模擬する。ACKされない配信は末尾に戻して再配信する。範囲ファイルと同じ初期在庫・メッセージ・障害数で、各配信に「障害なし／各障害点でのクラッシュ／ACK消失」を割り当てた全計画を実行する。発火しなかった計画は重複として数えない。
+- 判定はキューから見た事実（ACK済みの応答）と永続化された在庫で行う。ワーカー自身の記録だけには頼らない。同じ業務IDへの応答が食い違う、受理合計より在庫が多く減る、ACK済みの結果が永続状態にない、を違反とする。
+- `dedup: separate` に相当する変異体（記録を別トランザクションで書く）では、在庫減算直後のクラッシュから効果の残留を検出する。ハーネスが既知の誤りを見逃さないことの確認に使う。
+- 結果は実装ファイルのSHA-256付きで [example/histories/evidence/](../../example/histories/evidence/) に置く。ワーカーを変更するとテストが失敗し、再実行と証跡の更新を求める。
+
 ## 限界
 
-- 探索するのは宣言値のモデルで、実装・配備ではない。実装は障害注入、配備は [Runtime snapshot v1](runtime-snapshot-v1.md) で別々に扱う。
+- 探索するのは宣言値のモデルで、実装・配備ではない。障害注入は同梱の参照ワーカーと模擬キューに対するもので、配備したワーカーや実キューの証跡ではない。配備は [Runtime snapshot v1](runtime-snapshot-v1.md) で別に扱い、`effect_once_under_redelivery` は引き続き未評価になる。
+- 障害注入は直列配信のみ。並行配信の競合はモデル探索だけで扱う。
 - 範囲外（メッセージ4件以上、障害4回以上、ワーカー3台以上）は未評価。
 - ネットワーク分断、ストレージ自体の故障、時計、producer側の重複送信はモデルにない。
