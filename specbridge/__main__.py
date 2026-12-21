@@ -44,13 +44,24 @@ def compare_runtime_cmd(argv):
     parser.add_argument("--config", default="specbridge.json")
     parser.add_argument("--revision", help="expected deployed revision; a different snapshot is not compared")
     parser.add_argument("--now", help="evaluation clock (RFC 3339); defaults to the current time")
+    parser.add_argument("--fault-evidence", type=Path,
+                        help="fault-injection report for the same deployed revision (scripts/inject_faults_cloudflare.py)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(argv)
     try:
         root = args.root.resolve(strict=True)
-        report = runtime.compare_runtime(load_project(root, args.config), runtime.load_target(root, args.target),
-                                         runtime.load_snapshot(args.snapshot), runtime.now_from(args.now),
-                                         args.revision)
+        project, target = load_project(root, args.config), runtime.load_target(root, args.target)
+        fault = bounds = None
+        if args.fault_evidence:
+            from .histories import load_bounds
+            fault = runtime.load_fault_evidence(args.fault_evidence)
+            rule = project.rules.get(target["rule"])
+            if rule is None:
+                raise Invalid(f'target.rule: unknown rule {target["rule"]}')
+            if fault["rule"] == target["rule"]:
+                bounds = load_bounds(root, fault["bounds"]["file"], rule.obj)
+        report = runtime.compare_runtime(project, target, runtime.load_snapshot(args.snapshot),
+                                         runtime.now_from(args.now), args.revision, fault, bounds)
     except ERRORS as exc:
         print(f"input error: {exc}", file=sys.stderr)
         return 2

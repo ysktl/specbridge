@@ -191,5 +191,99 @@ class StagingEvidenceTests(unittest.TestCase):
         self.assertEqual(report["items"][0]["observed"]["depends_on"][0]["basis"], "config")
 
 
+class FaultEvidenceTests(unittest.TestCase):
+    """effect_once_under_redelivery is judged only from fault injection on the same deployed revision."""
+    RUNTIME = EXAMPLE / "runtime/evidence"
+    HISTORIES = EXAMPLE / "histories/evidence"
+    REVISION = "dcc41b93-9eb5-401d-a557-f739cc78ea36"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tmp = Path(temp.name)
+
+    def write(self, name, obj):
+        path = self.tmp / name
+        path.write_text(json.dumps(obj))
+        return path
+
+    def snapshot(self, **changes):
+        obj = json.loads((self.RUNTIME / "cloudflare-staging-d1-snapshot.json").read_text())
+        return self.write("snapshot.json", {**obj, **changes})
+
+    def evidence(self, name="fault-injection-cloudflare-staging.json", **changes):
+        return self.write("evidence.json", {**json.loads((self.HISTORIES / name).read_text()), **changes})
+
+    def effect(self, snapshot, evidence, root=EXAMPLE):
+        code, out, err = run(["compare-runtime", str(root), "--target", "runtime/cloudflare-staging.json",
+                              "--snapshot", str(snapshot), "--fault-evidence", str(evidence),
+                              "--now", "2026-12-21T01:03:00Z", "--format", "json"])
+        if not out:
+            return code, None, err
+        report = json.loads(out)
+        return code, next(i for i in report["items"] if i["id"] == "effect_once_under_redelivery"), err
+
+    def test_live_export_and_fault_injection_replay_to_committed_report(self):
+        export_data = json.loads((self.RUNTIME / "cloudflare-staging-d1-export.json").read_text())
+        snapshot = json.loads((self.RUNTIME / "cloudflare-staging-d1-snapshot.json").read_text())
+        self.assertEqual(cloudflare_queues.normalize(export_data, "stock"), snapshot)
+        report = json.loads((self.RUNTIME / "cloudflare-staging-d1-report.json").read_text())
+        code, out, _ = run(["compare-runtime", str(EXAMPLE), "--target", "runtime/cloudflare-staging.json",
+                            "--snapshot", str(self.RUNTIME / "cloudflare-staging-d1-snapshot.json"),
+                            "--revision", self.REVISION, "--now", report["scope"]["evaluated_at"],
+                            "--fault-evidence", str(self.HISTORIES / "fault-injection-cloudflare-staging.json"),
+                            "--format", "json"])
+        self.assertEqual((code, json.loads(out)), (1, report))
+        self.assertEqual({i["id"]: i["status"] for i in report["items"]},
+                         {"delivery": "mismatch", "effect_once_under_redelivery": "match"})
+
+    def test_evidence_from_another_revision_is_not_reused(self):
+        code, item, _ = self.effect(self.snapshot(),
+                                    self.HISTORIES / "fault-injection-cloudflare-staging-mutant.json")
+        self.assertEqual(item["status"], "unverified")
+        self.assertIn("deployed_revision", item["fault_evidence_problems"][0])
+        self.assertNotIn("fault_injection", item)
+
+    def test_violating_deployment_is_a_mismatch_with_the_observed_history(self):
+        code, item, _ = self.effect(self.snapshot(deployed_revision="249be48d-b967-4156-91e3-c5b0cf1cfb69"),
+                                    self.HISTORIES / "fault-injection-cloudflare-staging-mutant.json")
+        self.assertEqual((code, item["status"]), (1, "mismatch"))
+        self.assertIn("after_stock_commit", item["witness"])
+
+    def test_simulated_queue_evidence_does_not_cover_a_deployment(self):
+        _, item, _ = self.effect(self.snapshot(), self.HISTORIES / "fault-injection-reference.json")
+        self.assertEqual(item["status"], "unverified")
+        self.assertIn("模擬キュー", item["fault_evidence_problems"][0])
+
+    def test_incomplete_or_out_of_scope_evidence_is_never_a_match(self):
+        evidence = json.loads((self.HISTORIES / "fault-injection-cloudflare-staging.json").read_text())
+        cases = {
+            "incomplete": {"status": "incomplete", "outcomes": {"ok": 67, "violation": 0, "incomplete": 1}},
+            "other environment": {"environment": "production"},
+            "other component": {"deployment": {**evidence["deployment"], "script_name": "other"}},
+            "smaller bounds": {"bounds": {**evidence["bounds"], "max_faults": 1}},
+            "future": {"finished_at": "2026-12-22T00:00:00Z"},
+        }
+        for label, changes in cases.items():
+            with self.subTest(label):
+                _, item, _ = self.effect(self.snapshot(), self.evidence(**changes))
+                self.assertEqual(item["status"], "unverified")
+
+    def test_stale_snapshot_ignores_fault_evidence(self):
+        code, out, _ = run(["compare-runtime", str(EXAMPLE), "--target", "runtime/cloudflare-staging.json",
+                            "--snapshot", str(self.snapshot(observed_at="2026-12-01T00:00:00Z")),
+                            "--fault-evidence", str(self.evidence()), "--now", "2026-12-21T01:03:00Z",
+                            "--format", "json"])
+        self.assertEqual(code, 3)
+        self.assertEqual({i["status"] for i in json.loads(out)["items"]}, {"unverified"})
+
+    def test_malformed_evidence_is_an_input_error(self):
+        for changes in ({"check": "design_lint"}, {"status": "violations"}, {"deployment": {"versions": []}}):
+            with self.subTest(changes):
+                code, item, err = self.effect(self.snapshot(), self.evidence(**changes))
+                self.assertEqual((code, item), (2, None))
+                self.assertIn("input error", err)
+
+
 if __name__ == "__main__":
     unittest.main()
