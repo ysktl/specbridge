@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "check": "runtime_conformance",
+  "status": "mismatch",
+  "scope": {
+    "rule": "RULE-STOCK-001",
+    "environment": "staging",
+    "component": "specbridge-stock-reserve-staging",
+    "deployed_revision": "dcc41b93-9eb5-401d-a557-f739cc78ea36",
+    "observed_at": "2026-12-21T01:02:40Z",
+    "source": {
+      "kind": "cloudflare-workers-queues/1",
+      "ref": "Cloudflare API export of specbridge-stock-reserve-staging (staging)"
+    },
+    "evaluated_at": "2026-12-21T01:03:00Z"
+  },
+  "evidence_problems": [],
+  "items": [
+    {
+      "id": "delivery",
+      "rule": "RULE-STOCK-001",
+      "design": {
+        "value": "once",
+        "file": "docs/architecture.md",
+        "line": 3
+      },
+      "model": {
+        "value": "once",
+        "file": "docs/rules/stock.md",
+        "line": 3
+      },
+      "model_note": "ルール宣言の注釈値。Lean定理が配送履歴を扱うことは検証していない。",
+      "observed": {
+        "value": "at_least_once",
+        "basis": "provider_contract",
+        "evidence": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/",
+        "depends_on": [
+          {
+            "fact": "queue_consumer",
+            "value": [
+              "specbridge-stock-reservations-staging"
+            ],
+            "basis": "config",
+            "evidence": "Queues API: worker consumer script_name=specbridge-stock-reserve-staging on queue(s) specbridge-stock-reservations-staging"
+          }
+        ]
+      },
+      "status": "mismatch",
+      "differences": [
+        "design=once, observed=at_least_once",
+        "model=once, observed=at_least_once"
+      ],
+      "witness": "在庫2・予約数1で業務ID Aの効果を適用 → ACKが失われる → Aを再受信 → 再度減算し在庫0。在庫は非負のままなので「非負」の定理はこの履歴を排除しない。",
+      "proposal": "モデルに業務IDと再配信履歴を導入し、実装では重複記録と減算を同じ原子的な境界に置く。設計文書の delivery だけを書き換えても、モデル側の前提が残る限り不一致のまま。"
+    },
+    {
+      "id": "effect_once_under_redelivery",
+      "rule": "RULE-STOCK-001",
+      "fault_injection": {
+        "implementation": {
+          "path": "example/service/cloudflare/reserve_worker.js",
+          "sha256": "d7e8d755608d8d6cea469e4302ae99699f10ef1b7fd37df240f887b111c4fe58"
+        },
+        "deployed_revision": "dcc41b93-9eb5-401d-a557-f739cc78ea36",
+        "session": "s20261221T000648",
+        "finished_at": "2026-12-21T00:08:12Z",
+        "bounds": {
+          "file": "histories/stock.json",
+          "initial_stock": [
+            1,
+            2
+          ],
+          "messages": [
+            {
+              "id": "A",
+              "quantity": 1
+            },
+            {
+              "id": "B",
+              "quantity": 1
+            }
+          ],
+          "max_faults": 2
+        },
+        "runs": 68,
+        "outcomes": {
+          "ok": 68,
+          "violation": 0,
+          "incomplete": 0
+        }
+      },
+      "status": "match",
+      "limits": "同じ配備リビジョンに、範囲ファイルの全障害計画を実キュー経由で注入した観測。範囲外の履歴、isolateの強制終了、キューやストレージ自体の障害は含まない。"
+    }
+  ],
+  "limits": "検査した項目と取得した配備リビジョンの範囲での判定。本番リリース許可ではない。"
+}

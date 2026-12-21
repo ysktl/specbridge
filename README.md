@@ -39,7 +39,7 @@ python3 -m specbridge compare-runtime example --target runtime/stock-staging.jso
 python3 -m specbridge normalize-cloudflare tests/fixtures/runtime/cloudflare-export.json --context stock
 ```
 
-終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。検証環境（Cloudflare Workers + Queues、`staging`）の読み取り専用エクスポート1件でも確認済み。証跡は [example/runtime/evidence/](example/runtime/evidence/) にあり、記録時刻を `--now` に渡すと再現できる。
+終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。検証環境（Cloudflare Workers + Queues、`staging`）の読み取り専用エクスポート1件でも確認済み。証跡は [example/runtime/evidence/](example/runtime/evidence/) にあり、記録時刻を `--now` に渡すと再現できる。`--fault-evidence` に同じ配備リビジョンで取った障害注入の証跡を渡すと、「再配信時に効果1回」をその証跡で判定する（検証環境では範囲内で一致）。
 
 ### 障害履歴を探索する（v0.3 プレビュー）
 

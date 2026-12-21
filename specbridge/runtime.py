@@ -17,6 +17,10 @@ FUTURE_SKEW = timedelta(minutes=5)
 FACT_VALUES = {"delivery": ("once", "at_least_once")}
 SUPPORTED_CHECKS = ("delivery",)
 EXIT = {"match": 0, "mismatch": 1, "unverified": 3}
+FAULT_STATUSES = ("no_violation_within_bounds", "violations", "incomplete")
+MAX_FAULT_EVIDENCE_BYTES = 4_194_304
+EFFECT_LIMITS = ("同じ配備リビジョンに、範囲ファイルの全障害計画を実キュー経由で注入した観測。"
+                 "範囲外の履歴、isolateの強制終了、キューやストレージ自体の障害は含まない。")
 
 
 def parse_time(value, where):
@@ -117,6 +121,97 @@ def load_target(root, relative):
     return obj
 
 
+def load_fault_evidence(path):
+    """Fault-injection report written by scripts/inject_faults_cloudflare.py (or the simulated harness)."""
+    path = Path(path)
+    if path.stat().st_size > MAX_FAULT_EVIDENCE_BYTES:
+        raise Invalid(f"{path}: exceeds 4 MiB")
+    obj = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_dict)
+    if not isinstance(obj, dict) or obj.get("schema") != 1 or obj.get("check") != "fault_injection":
+        raise Invalid("fault evidence: expected schema=1, check=fault_injection")
+    if obj.get("status") not in FAULT_STATUSES:
+        raise Invalid(f"fault evidence.status: expected one of {', '.join(FAULT_STATUSES)}")
+    if not isinstance(obj.get("rule"), str) or not RULE_ID.fullmatch(obj["rule"]):
+        raise Invalid("fault evidence.rule: expected RULE-... ID")
+    bounds = obj.get("bounds")
+    if not isinstance(bounds, dict) or not isinstance(bounds.get("file"), str):
+        raise Invalid("fault evidence.bounds: expected an object with file")
+    violations = obj.get("violations")
+    if not isinstance(violations, list) or any(not isinstance(v, dict) or not isinstance(v.get("id"), str)
+                                               for v in violations):
+        raise Invalid("fault evidence.violations: expected a list of {id, ...}")
+    if (obj["status"] == "violations") != bool(violations):
+        raise Invalid("fault evidence: status and violations disagree")
+    if "deployment" not in obj:  # simulated queue: no deployment to bind to
+        return obj
+    name(obj.get("environment"), "fault evidence.environment")
+    deployment = obj["deployment"]
+    if not isinstance(deployment, dict):
+        raise Invalid("fault evidence.deployment: expected an object")
+    name(deployment.get("script_name"), "fault evidence.deployment.script_name")
+    versions = deployment.get("versions")
+    if not isinstance(versions, list) or len(versions) != 1 or not isinstance(versions[0], dict) \
+            or versions[0].get("percentage") != 100:
+        raise Invalid("fault evidence.deployment: expected exactly one version at 100%")
+    name(versions[0].get("version_id"), "fault evidence.deployment.versions[].version_id")
+    parse_time(obj.get("finished_at"), "fault evidence.finished_at")
+    outcomes = obj.get("outcomes")
+    if not isinstance(outcomes, dict) or any(type(outcomes.get(k)) is not int or outcomes[k] < 0
+                                             for k in ("ok", "violation", "incomplete")):
+        raise Invalid("fault evidence.outcomes: expected ok/violation/incomplete counts")
+    return obj
+
+
+def fault_problems(evidence, rule, snapshot, bounds, now):
+    """Reasons why this fault-injection report says nothing about the snapshot's deployment. Order is fixed."""
+    if "deployment" not in evidence:
+        return ["模擬キューに対する障害注入で、配備に対する証跡ではない。"]
+    deployment = evidence["deployment"]
+    problems = []
+    if evidence["rule"] != rule["id"]:
+        problems.append(f'rule: evidence={evidence["rule"]}, target={rule["id"]}')
+    if evidence["environment"] != snapshot["environment"]:
+        problems.append(f'environment: evidence={evidence["environment"]}, snapshot={snapshot["environment"]}')
+    if deployment["script_name"] != snapshot["component"]:
+        problems.append(f'component: evidence={deployment["script_name"]}, snapshot={snapshot["component"]}')
+    version = deployment["versions"][0]["version_id"]
+    if version != snapshot["deployed_revision"]:
+        problems.append(f'deployed_revision: evidence={version}, snapshot={snapshot["deployed_revision"]}')
+    current = bounds and {k: bounds[k] for k in ("initial_stock", "messages", "max_faults")}
+    if current and {k: evidence["bounds"].get(k) for k in current} != current:
+        problems.append(f'bounds: {evidence["bounds"]["file"]} differs from the bounds the evidence ran with')
+    if parse_time(evidence["finished_at"], "fault evidence.finished_at") - now > FUTURE_SKEW:
+        problems.append("fault evidence finished_at is in the future relative to the evaluation clock")
+    return problems
+
+
+def judge_effect(item, rule, snapshot, evidence, bounds, now):
+    """Replace the unverified effect_once_under_redelivery item using fault-injection evidence."""
+    source = {"path": evidence["implementation"]["path"], "sha256": evidence["implementation"]["sha256"]} \
+        if isinstance(evidence.get("implementation"), dict) else None
+    problems = fault_problems(evidence, rule, snapshot, bounds, now)
+    if problems:
+        return {**item, "fault_evidence_problems": problems}
+    scope = {"implementation": source, "deployed_revision": snapshot["deployed_revision"],
+             "session": evidence.get("session"), "finished_at": evidence["finished_at"],
+             "bounds": evidence["bounds"], "runs": evidence.get("runs"), "outcomes": evidence["outcomes"]}
+    effect = [v for v in evidence["violations"] if v["id"] == "at_most_one_effect"]
+    others = sorted({v["id"] for v in evidence["violations"]} - {"at_most_one_effect"})
+    base = {"id": item["id"], "rule": item["rule"], "fault_injection": scope}
+    if others:
+        base["other_violations"] = others
+    if effect:
+        v = effect[0]
+        steps = " → ".join(f'{d["message"]}#{d["attempt"]}' + (f'（障害 {d["fault"]}）' if d.get("fault") else
+                                                                 f'（{d.get("outcome")}）') for d in v.get("deliveries", []))
+        return {**base, "status": "mismatch", "witness": f'{v.get("run")}: 初期在庫 {v.get("initial_stock")}、{steps}。{v.get("reason", "")}',
+                "proposal": "重複記録と在庫更新を同じ原子的な境界に置き、コミット後にACKする。修正後に同じ範囲で障害注入をやり直す。"}
+    if evidence["status"] != "no_violation_within_bounds" or evidence["outcomes"]["incomplete"]:
+        return {**base, "status": "unverified",
+                "reason": "障害注入が完了していない実行があり、範囲を網羅していない。"}
+    return {**base, "status": "match", "limits": EFFECT_LIMITS}
+
+
 def evidence_problems(target, rule, snapshot, revision, now):
     """Reasons why this snapshot must not be compared at all. Order is fixed."""
     problems = []
@@ -183,7 +278,7 @@ def compare_delivery(rule_entry, arch_entry, facts):
 COMPARATORS = {"delivery": compare_delivery}
 
 
-def compare_runtime(project, target, snapshot, now, revision=None):
+def compare_runtime(project, target, snapshot, now, revision=None, fault_evidence=None, bounds=None):
     rule_entry = project.rules.get(target["rule"])
     if rule_entry is None:
         raise Invalid(f'target.rule: unknown rule {target["rule"]}')
@@ -196,6 +291,9 @@ def compare_runtime(project, target, snapshot, now, revision=None):
                           "reason": "対象外または期限切れの証跡は比較に使わない。"})
         else:
             items.extend(COMPARATORS[check](rule_entry, arch_entry, snapshot["facts"]))
+    if fault_evidence is not None and not problems:
+        items = [judge_effect(i, rule_entry.obj, snapshot, fault_evidence, bounds, now)
+                 if i["id"] == "effect_once_under_redelivery" else i for i in items]
     statuses = {i["status"] for i in items}
     status = "mismatch" if "mismatch" in statuses else "unverified" if "unverified" in statuses else "match"
     return {
@@ -230,7 +328,18 @@ def render_text(report):
                 lines.append(f'  出所: {o["basis"]}: {o["evidence"]}')
                 lines += [f'    前提 {d["fact"]}={json.dumps(d["value"], ensure_ascii=False)} ({d["basis"]}): {d["evidence"]}'
                           for d in o.get("depends_on", [])]
-        for key, label in (("reason", "理由"), ("witness", "反例候補"), ("proposal", "修正案")):
+        if "fault_injection" in item:
+            f = item["fault_injection"]
+            o = f["outcomes"]
+            lines.append(f'  障害注入: {f["session"]} revision={f["deployed_revision"]} runs={f["runs"]} '
+                         f'ok={o["ok"]} violation={o["violation"]} incomplete={o["incomplete"]} '
+                         f'bounds={f["bounds"]["file"]}')
+            if f["implementation"]:
+                lines.append(f'  実装: {f["implementation"]["path"]} sha256={f["implementation"]["sha256"]}')
+        lines += [f"  障害注入の証跡の問題: {p}" for p in item.get("fault_evidence_problems", [])]
+        if item.get("other_violations"):
+            lines.append(f'  他の不変条件の違反: {", ".join(item["other_violations"])}')
+        for key, label in (("reason", "理由"), ("witness", "反例候補"), ("proposal", "修正案"), ("limits", "範囲")):
             if key in item:
                 lines.append(f"  {label}: {item[key]}")
     lines.append(f'runtime_conformance: {report["status"]}; {report["limits"]}')

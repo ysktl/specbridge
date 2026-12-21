@@ -1,0 +1,66 @@
+{
+  "schema": "specbridge.cloudflare-export/1",
+  "environment": "staging",
+  "script_name": "specbridge-stock-reserve-staging",
+  "retrieved_at": "2026-12-21T01:02:40Z",
+  "queues": [
+    {
+      "queue_name": "specbridge-stock-reservations-staging",
+      "consumers": [
+        {
+          "type": "worker",
+          "script_name": "specbridge-stock-reserve-staging",
+          "dead_letter_queue": "",
+          "settings": {
+            "batch_size": 10,
+            "max_retries": 3,
+            "max_wait_time_ms": 5000,
+            "retry_delay": 0
+          }
+        }
+      ]
+    }
+  ],
+  "deployments": [
+    {
+      "id": "8126fe76-c919-4eb5-be1a-b72e2ba9e055",
+      "created_on": "2026-12-21T00:06:48.262289Z",
+      "versions": [
+        {
+          "version_id": "dcc41b93-9eb5-401d-a557-f739cc78ea36",
+          "percentage": 100
+        }
+      ]
+    },
+    {
+      "id": "938440d8-dd79-4d41-b032-64288bf758dc",
+      "created_on": "2026-12-21T00:05:12.070938Z",
+      "versions": [
+        {
+          "version_id": "249be48d-b967-4156-91e3-c5b0cf1cfb69",
+          "percentage": 100
+        }
+      ]
+    },
+    {
+      "id": "c63c0633-1612-451a-83dd-747833f6f5a9",
+      "created_on": "2026-12-21T00:02:43.342819Z",
+      "versions": [
+        {
+          "version_id": "ee73b5a8-5cfb-4670-af1b-8affa4a3fb6a",
+          "percentage": 100
+        }
+      ]
+    },
+    {
+      "id": "7b7a0a92-dd41-4026-a3c7-de926b3ebbaa",
+      "created_on": "2026-12-20T22:27:09.72295Z",
+      "versions": [
+        {
+          "version_id": "bbffa079-8344-4edf-97f0-fc54642744cc",
+          "percentage": 100
+        }
+      ]
+    }
+  ]
+}

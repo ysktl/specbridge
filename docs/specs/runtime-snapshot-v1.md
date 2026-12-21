@@ -60,7 +60,33 @@ python3 -m specbridge compare-runtime example --target runtime/stock-staging.jso
 
 `delivery` 項目は設計値・モデル値・観測値・出所（`depends_on` 先の設定事実を含む）・ずれ・反例候補・修正案を出す。モデル値はルールの注釈であり、Lean定理が配送履歴を扱うことは検証しない。
 
-観測値が `at_least_once` で、ルールの `intent.at_most_one_effect` が真なら、`effect_once_under_redelivery` を常に `unverified` として追加する。ACKより先のコミット、重複記録と在庫更新の原子性、再起動後の回復は設定から判定できない。設計とモデルの注釈を両方書き換えて `delivery` が一致しても、この項目は残る。障害注入と永続化の証拠はP3で扱う。
+観測値が `at_least_once` で、ルールの `intent.at_most_one_effect` が真なら、`effect_once_under_redelivery` を追加する。ACKより先のコミット、重複記録と在庫更新の原子性、再起動後の回復は設定から判定できないので、既定では `unverified`。設計とモデルの注釈を両方書き換えて `delivery` が一致しても、この項目は残る。
+
+### 障害注入の証跡（`--fault-evidence`）
+
+`scripts/inject_faults_cloudflare.py` の出力（[Failure histories v1](failure-histories-v1.md)）を渡すと、この項目だけを証跡で判定する。
+
+```sh
+python3 -m specbridge compare-runtime example --target runtime/cloudflare-staging.json \
+  --snapshot example/runtime/evidence/cloudflare-staging-d1-snapshot.json \
+  --fault-evidence example/histories/evidence/fault-injection-cloudflare-staging.json
+```
+
+証跡は次をすべて満たすときだけ使う。どれかが外れれば `unverified` のままにし、理由を `fault_evidence_problems` に出す。
+
+- ルール、環境、コンポーネント（Worker名）がスナップショットと一致する。
+- 障害注入時に配備したバージョンが、スナップショットの `deployed_revision` と同じ。**別リビジョンの証跡は流用しない。**
+- 証跡の範囲（初期在庫・メッセージ・障害数）が、リポジトリの範囲ファイルの現在の内容と同じ。
+- 完了時刻が評価時刻より未来でない。
+- 配備に対する証跡である。模擬キューでの障害注入（`fault-injection-reference.json`）は配備の事実にならない。
+
+| 証跡 | 項目の状態 |
+| --- | --- |
+| `at_most_one_effect` の違反あり | `mismatch`。証跡の最短の配信履歴を反例として出す。 |
+| 違反なし、未完了0件 | `match`。障害注入の回数・実装のSHA-256・範囲を出す。範囲外の履歴、isolateの強制終了、キューやストレージ自体の障害は含まない。 |
+| 未完了あり | `unverified` |
+
+スナップショット自体が対象外・期限切れなら、証跡は読まない。証跡の構造が不正なら入力不正（終了 2）。
 
 JSON出力は `schema: 1`、`check: runtime_conformance`、`status`、`scope`、`evidence_problems`、`items`、`limits`。同じ入力と `--now` なら出力は同一。
 
