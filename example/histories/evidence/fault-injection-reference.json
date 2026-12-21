@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "check": "fault_injection",
+  "status": "no_violation_within_bounds",
+  "rule": "RULE-STOCK-001",
+  "implementation": {
+    "path": "example/service/reserve_worker.py",
+    "sha256": "8c49c956d147175c92edea5ae67632138568e9f920760c7fc91cac247d34d20f",
+    "fault_points": [
+      "received",
+      "before_commit",
+      "after_commit"
+    ]
+  },
+  "queue": "at_least_once (simulated in this script)",
+  "bounds": {
+    "file": "histories/stock.json",
+    "initial_stock": [
+      1,
+      2
+    ],
+    "messages": [
+      {
+        "id": "A",
+        "quantity": 1
+      },
+      {
+        "id": "B",
+        "quantity": 1
+      }
+    ],
+    "max_faults": 2
+  },
+  "runs": 114,
+  "violations": [],
+  "limits": "同梱の参照ワーカーと、ここで模擬したat-least-onceキューでの有限範囲の障害注入。配備した実装や実キューの検証ではない。プロセス停止はos._exitで、OS・ディスク障害は含まない。"
+}

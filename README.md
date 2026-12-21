@@ -1,4 +1,4 @@
-# SpecBridge（仮称） v0.2.0.dev0
+# SpecBridge（仮称） v0.3.0.dev0
 
 **Large規模の設計文書から、設計の不一致を指摘し、Lean 4の証明とC／Scala 3（Kyo）の証跡を分離して追うためのOSSスターター。** Leanのビルドが通っても、要求の取り違えや、実行環境の想定漏れはなくならない。SpecBridgeはこの差を最初に検査する。自然言語の自動証明器でも、汎用コードジェネレータでもない。
 
@@ -21,7 +21,7 @@ python3 -m specbridge example --config specbridge-drift.json --format json
 | 検出するずれ | 例 |
 | --- | --- |
 | 配送と重複処理 | 単回配送を前提とした定理と、再配送されるキュー。原子的な業務ID記録がない。 |
-| ACK・コミット・回復の順序 | 成功応答後、コミット前のクラッシュがモデル外。 |
+| ACK・コミット・回復の順序 | 成功応答後、コミット前のクラッシュがモデル外。ジャーナル再実行で効果が二重になる。 |
 | 並行性と更新の原子性 | 直列モデルのまま複数ワーカーへ移行。読み取りと更新が別操作。 |
 | 数値境界と要求 | Cの宣言上限またはモデルの上限が、要求範囲より狭い。 |
 | トレーサビリティ | 要求IDにルールがつながらない。リンク先のパスが存在しない場合は入力不正。 |
@@ -40,6 +40,17 @@ python3 -m specbridge normalize-cloudflare tests/fixtures/runtime/cloudflare-exp
 ```
 
 終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。検証環境（Cloudflare Workers + Queues、`staging`）の読み取り専用エクスポート1件でも確認済み。証跡は [example/runtime/evidence/](example/runtime/evidence/) にあり、記録時刻を `--now` に渡すと再現できる。
+
+### 障害履歴を探索する（v0.3 プレビュー）
+
+アーキテクチャの宣言値を状態機械に写し、再配信・ACK消失・クラッシュ・リース切れ・ジャーナル再実行・並行実行を含む履歴を有限範囲で全探索する。`intent` の不変条件ごとに最短の反例を出す。
+
+```sh
+python3 -m specbridge explore-histories example --bounds histories/stock.json                                # 終了 0
+python3 -m specbridge explore-histories example --bounds histories/stock.json --config specbridge-drift.json   # 終了 1
+```
+
+参照ワーカー（SQLite、1トランザクションで重複記録と減算）には `python3 scripts/inject_faults.py` で同じ範囲の障害（クラッシュ点・ACK消失）を実プロセスに注入する。終了値は 0 = 範囲内に反例なし、1 = 反例あり、2 = 入力不正。検証環境（Cloudflare Queues + D1）では `scripts/inject_faults_cloudflare.py` で同じ範囲の障害を実キューに流し、証跡を [example/histories/evidence/](example/histories/evidence/) に置いている。設計リントの `ARCH001`〜`ARCH004` とは、アーキテクチャ値の全96通りで検出結果が一致することをテストで確認している。詳細は [Failure histories v1](docs/specs/failure-histories-v1.md)。
 
 ### Lean → C → Scala/Kyo を縦断する
 
@@ -67,7 +78,7 @@ python3 scripts/verify_demo.py --lean-c-only
 - 添付アイデア書の通り、`formal/` を独立したLakeプロジェクトとし、Stable IDからLean定理・C関数・Scala入口へつなぐ。CLIが現時点で検証するのは参照先の**ファイルの実在**まで。一般のシンボル照会は未実装で、デモの定理2件だけ別監査する。
 - `example/` は取り込み可能な最小例であり、Largeテンプレート一式を置き換えるものではない。
 
-[設計と本番化の計画](docs/architecture.md) · [入力契約と診断](docs/specs/contract-v1.md) · [配備スナップショット](docs/specs/runtime-snapshot-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
+[設計と本番化の計画](docs/architecture.md) · [入力契約と診断](docs/specs/contract-v1.md) · [配備スナップショット](docs/specs/runtime-snapshot-v1.md) · [障害履歴](docs/specs/failure-histories-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
 
 ## 非目標と導入上の注意
 

@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "kind": "history_bounds",
+  "rule": "RULE-STOCK-001",
+  "initial_stock": [1, 2],
+  "messages": [{"id": "A", "quantity": 1}, {"id": "B", "quantity": 1}],
+  "max_faults": 2
+}
