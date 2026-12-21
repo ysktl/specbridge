@@ -1,5 +1,7 @@
 """Build a dependency graph from compiler depfiles and find edges missing from the registered one."""
+from itertools import chain
 from pathlib import Path
+import subprocess
 
 from .core import Invalid, checked_path, read_file
 from .impact import load_graph, normalized
@@ -61,34 +63,65 @@ def project_path(root, name):
     return normalized(path.as_posix())
 
 
-def build_graph(root, depfiles, revision):
+def make_inputs(root, depfiles):
+    for depfile in depfiles:
+        for source, *inputs in rules(read_file(root, depfile)):
+            yield depfile, source, inputs
+
+
+def lean_inputs(root, sources, lake_dir):
+    directory = (root / lake_dir).resolve()
+    if not directory.is_relative_to(root) or not directory.is_dir():
+        raise Invalid("Lake directory must be inside the project")
+    tools = ("lake", "env", "lean", "--src-deps")
+    for source in sources:
+        path = checked_path(root, source)
+        if path.suffix != ".lean":
+            raise Invalid(f"{source}: expected a Lean source file")
+        try:
+            result = subprocess.run([*tools, str(path)], cwd=directory, text=True,
+                                    capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired as exc:
+            raise Invalid(f"{source}: Lake dependency query timed out") from exc
+        if result.returncode:
+            raise Invalid(f"{source}: Lake dependency query failed: {result.stderr or result.stdout}")
+        imports = [(directory / line).resolve() for line in result.stdout.splitlines() if line]
+        yield source, source, [str(path) for path in imports if not path.is_relative_to(directory / ".lake" / "packages")]
+
+
+def build_graph(root, depfiles, revision, *, lake_dir=None):
     if not revision:
         raise Invalid("revision is required")
     graph, external = {}, set()
-    for depfile in depfiles:
-        for prereqs in rules(read_file(root, depfile)):
-            source, *inputs = prereqs
-            source_path = project_path(root, source)
-            if source_path is None:
-                raise Invalid(f"{depfile}: compiled source outside project: {source}")
-            checked_path(root, source_path)
-            edges = graph.setdefault(source_path, set())
-            for name in inputs:
-                path = project_path(root, name)
-                if path is None:
-                    external.add(name)
-                elif path != source_path:
-                    checked_path(root, path)
-                    edges.add(path)
+    records = make_inputs(root, depfiles)
+    if lake_dir is not None:
+        sources = [path for path in depfiles if Path(path).suffix == ".lean"]
+        if not sources:
+            raise Invalid("--lake requires at least one Lean source")
+        records = chain(make_inputs(root, (path for path in depfiles if path not in sources)),
+                        lean_inputs(root, sources, lake_dir))
+    for origin, source, inputs in records:
+        source_path = project_path(root, source)
+        if source_path is None:
+            raise Invalid(f"{origin}: compiled source outside project: {source}")
+        checked_path(root, source_path)
+        edges = graph.setdefault(source_path, set())
+        for name in inputs:
+            path = project_path(root, name)
+            if path is None:
+                external.add(name)
+            elif path != source_path:
+                checked_path(root, path)
+                edges.add(path)
     if not graph:
-        raise Invalid("depfiles contain no rules")
+        raise Invalid("dependency inputs contain no sources")
     return {"schema": 1, "revision": revision,
             "dependencies": {source: sorted(edges) for source, edges in sorted(graph.items())}}, len(external)
 
 
-def check(root, depfiles, revision, registered):
+def check(root, depfiles, revision, registered, *, lake_dir=None):
     """Compare observed edges with the registered graph, for the sources the depfiles cover."""
-    observed, external = build_graph(root, depfiles, revision)
+    observed, external = build_graph(root, depfiles, revision, lake_dir=lake_dir)
     known = load_graph(root, registered, revision)
     missing, unobserved = [], []
     for source, edges in observed["dependencies"].items():

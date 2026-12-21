@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from .core import CONTEXT, RULE_ID, Invalid, exact, read_file, unique_dict
+from .core import CONTEXT, RULE_ID, Invalid, checked_path, exact, read_file, unique_dict
 
 SNAPSHOT_SCHEMA = "specbridge.runtime-snapshot/1"
 SNAPSHOT_KEYS = "schema environment context component deployed_revision observed_at source facts"
@@ -16,7 +16,7 @@ FUTURE_SKEW = timedelta(minutes=5)
 # Vocabulary of each comparable fact; shared with the architecture and model contracts.
 FACT_VALUES = {"delivery": ("once", "at_least_once")}
 SUPPORTED_CHECKS = ("delivery",)
-EXIT = {"match": 0, "mismatch": 1, "unverified": 3}
+EXIT = {"match": 0, "mismatch": 1, "invalid": 2, "unverified": 3}
 FAULT_STATUSES = ("no_violation_within_bounds", "violations", "incomplete")
 MAX_FAULT_EVIDENCE_BYTES = 4_194_304
 EFFECT_LIMITS = ("同じ配備リビジョンに、範囲ファイルの全障害計画を実キュー経由で注入した観測。"
@@ -115,8 +115,8 @@ def load_target(root, relative):
     if type(obj["max_age_seconds"]) is not int or obj["max_age_seconds"] <= 0:
         raise Invalid("target.max_age_seconds: expected a positive integer")
     checks = obj["checks"]
-    if not isinstance(checks, list) or not checks or len(set(checks)) != len(checks) \
-            or any(c not in SUPPORTED_CHECKS for c in checks):
+    if not isinstance(checks, list) or not checks or any(c not in SUPPORTED_CHECKS for c in checks) \
+            or len(set(checks)) != len(checks):
         raise Invalid(f"target.checks: expected unique values from {', '.join(SUPPORTED_CHECKS)}")
     return obj
 
@@ -314,6 +314,56 @@ def compare_runtime(project, target, snapshot, now, revision=None, fault_evidenc
         "items": items,
         "limits": "検査した項目と取得した配備リビジョンの範囲での判定。本番リリース許可ではない。",
     }
+
+
+def compare_files(root, project, target, snapshot, now, revision=None, fault_path=None):
+    fault = bounds = None
+    if fault_path is not None:
+        from .histories import load_bounds
+        fault = load_fault_evidence(fault_path)
+        rule = project.rules.get(target["rule"])
+        if rule is None:
+            raise Invalid(f'target.rule: unknown rule {target["rule"]}')
+        if fault["rule"] == target["rule"]:
+            bounds = load_bounds(root, fault["bounds"]["file"], rule.obj)
+    return compare_runtime(project, target, load_snapshot(snapshot), now, revision, fault, bounds)
+
+
+def refresh_batch(root, project, manifest, now):
+    obj = exact(json.loads(read_file(root, manifest), object_pairs_hook=unique_dict),
+                "schema targets", "batch manifest")
+    entries = obj["targets"]
+    if type(obj["schema"]) is not int or obj["schema"] != 1 or not isinstance(entries, list) or not entries:
+        raise Invalid("batch manifest: expected schema=1 and a non-empty targets array")
+
+    seen = set()
+    results = []
+    for index, entry in enumerate(entries):
+        result = {"index": index}
+        try:
+            if not isinstance(entry, dict) or not {"target", "snapshot"} <= entry.keys() or (
+                    entry.keys() - {"target", "snapshot", "fault_evidence", "revision"}):
+                raise Invalid("expected target, snapshot and optional fault_evidence and revision")
+            target_path = checked_path(root, entry["target"]).relative_to(root).as_posix()
+            result["target"] = target_path
+            target = load_target(root, target_path)
+            result.update(environment=target["environment"], component=target["component"], rule=target["rule"])
+            identity = target["environment"], target["component"], target["rule"]
+            if identity in seen:
+                raise Invalid("duplicate environment, component and rule")
+            seen.add(identity)
+            snapshot = checked_path(root, entry["snapshot"])
+            revision = name(entry["revision"], "revision") if "revision" in entry else None
+            fault = checked_path(root, entry["fault_evidence"]) if "fault_evidence" in entry else None
+            report = compare_files(root, project, target, snapshot, now, revision, fault)
+            result.update(status=report["status"], refresh=refresh_plan(report), comparison=report)
+        except (Invalid, OSError, ValueError, RecursionError) as exc:
+            result.update(status="invalid", error=str(exc))
+        results.append(result)
+    statuses = {result["status"] for result in results}
+    status = next(value for value in ("invalid", "mismatch", "unverified", "match") if value in statuses)
+    return {"schema": 1, "check": "runtime_refresh_batch", "status": status,
+            "evaluated_at": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), "targets": results}
 
 
 def refresh_plan(report):

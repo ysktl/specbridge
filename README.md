@@ -32,7 +32,7 @@ python3 -m specbridge example --config specbridge-drift.json --format json
 python3 -m specbridge impact example native/reserve.c
 ```
 
-在庫予約の `RULE-STOCK-001`、関連する `FR-001` と `FR-002`、参照元の種別が表示される。複数パスと `--format json` に対応。`--base 旧版のルート` で削除・改名を追跡し、`--dependencies deps.json --revision REV` で登録した間接依存もたどる。宣言にないパスは未評価（終了 3）。依存一覧は `deps` でコンパイラの依存ファイル（`cc -MD`）から生成でき、`--check` で登録漏れを検出する（終了 1）。[変更影響分析と残る課題](docs/specs/impact-v1.md)に判定範囲をまとめた。
+在庫予約の `RULE-STOCK-001`、関連する `FR-001` と `FR-002`、参照元の種別が表示される。複数パスと `--format json` に対応。`--base 旧版のルート` で削除・改名を追跡し、`--dependencies deps.json --revision REV` で登録した間接依存もたどる。宣言にないパスは未評価（終了 3）。依存一覧は `deps` で C・Lean・Scala のビルド情報から生成でき、`--check` で登録漏れを検出する（終了 1）。[変更影響分析の仕様](docs/specs/impact-v1.md)に判定範囲をまとめた。
 
 ### 配備の事実と照合する（v0.2 プレビュー）
 
@@ -61,6 +61,8 @@ python3 -m specbridge explore-histories example --bounds histories/stock.json --
 ```
 
 参照ワーカー（SQLite、1トランザクションで重複記録と減算）には `python3 scripts/inject_faults.py` で同じ範囲の障害（クラッシュ点・ACK消失）を実プロセスに注入する。終了値は 0 = 範囲内に反例なし、1 = 反例あり、2 = 入力不正。検証環境（Cloudflare Queues + D1）では `scripts/inject_faults_cloudflare.py` で同じ範囲の障害を実キューに流し、証跡を [example/histories/evidence/](example/histories/evidence/) に置いている。設計リントの `ARCH001`〜`ARCH004` とは、アーキテクチャ値の全96通りで検出結果が一致することをテストで確認している。詳細は [Failure histories v1](docs/specs/failure-histories-v1.md)。
+
+複数環境の証跡の期限は `refresh-runtime ROOT --manifest PATH` で一括検査できる。入力形式は [配備スナップショット](docs/specs/runtime-snapshot-v1.md#複数環境の一括実行) を参照。
 
 ### Lean → C → Scala/Kyo を縦断する
 
@@ -93,6 +95,6 @@ python3 scripts/verify_demo.py --lean-c-only
 ## 非目標と導入上の注意
 
 - 漏れのない意味理解や、Markdownからの自動コード生成を保証しない。設計リントは、**構造化して宣言済みの事実**と組み込みルールに限定する。検出範囲外は未評価。
-- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。C 以外の依存一覧の自動生成、変更影響に基づく増分検査、強制レビュー、SARIFは本番化計画であり未実装。
+- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。変更影響に基づく増分検査、強制レビュー、SARIFは本番化計画であり未実装。
 - `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
 - [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。

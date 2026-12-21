@@ -108,6 +108,26 @@ class CheckerTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(Invalid):
                 build_graph(self.root, ["bad.d"], "r1")
 
+    def test_lake_dependencies_can_be_checked_with_a_c_depfile(self):
+        from subprocess import CompletedProcess
+        from unittest.mock import patch
+
+        (self.root / "build.d").write_text("result.o: native/reserve.c\n")
+        (self.root / "deps.json").write_text(json.dumps({
+            "schema": 1, "revision": "r1",
+            "dependencies": {"formal/Oracle.lean": [], "native/reserve.c": []},
+        }))
+        with patch("specbridge.deps.subprocess.run", return_value=CompletedProcess(
+                [], 0, "/toolchain/Init.lean\n./SpecBridge/Reservation.lean\n", "")) as lean:
+            code, out = self.deps("build.d", "formal/Oracle.lean", "--lake", "formal",
+                                  "--revision", "r1", "--check", "deps.json", "--format", "json")
+        self.assertEqual(lean.call_args.args[0][:4], ["lake", "env", "lean", "--src-deps"])
+        self.assertEqual(lean.call_args.kwargs["cwd"], self.root / "formal")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["missing"], [{
+            "source": "formal/Oracle.lean", "dependency": "formal/SpecBridge/Reservation.lean",
+        }])
+
     def test_deps_check_finds_unregistered_edge_from_real_compiler(self):
         compiler = shutil.which("cc")
         if not compiler:

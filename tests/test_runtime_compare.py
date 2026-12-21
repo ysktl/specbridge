@@ -50,6 +50,36 @@ class RuntimeCompareTests(unittest.TestCase):
             p = self.root / "docs/rules/stock.md"
             p.write_text(p.read_text().replace('"delivery": "once"', f'"delivery": "{model}"'))
 
+    def test_batch_preserves_other_targets_when_one_is_stale_or_invalid(self):
+        target = json.loads((self.root / TARGET).read_text())
+        snapshot = json.loads((FIXTURES / "snapshot-once.json").read_text())
+        (self.root / "runtime/prod.json").write_text(json.dumps({**target, "environment": "prod"}))
+        (self.root / "runtime/staging-snapshot.json").write_text(json.dumps(snapshot))
+        (self.root / "runtime/prod-snapshot.json").write_text(json.dumps({
+            **snapshot, "environment": "prod", "observed_at": "2026-12-01T00:00:00Z",
+        }))
+        entries = [
+            {"target": TARGET, "snapshot": "runtime/staging-snapshot.json"},
+            {"target": "runtime/prod.json", "snapshot": "runtime/prod-snapshot.json"},
+        ]
+        manifest = self.root / "batch.json"
+        args = ["refresh-runtime", str(self.root), "--manifest", "batch.json", "--now", NOW]
+        manifest.write_text(json.dumps({"schema": 1, "targets": entries}))
+        code, out, err = run(args)
+        self.assertEqual(code, 3, err)
+        first, second = json.loads(out)["targets"]
+        self.assertEqual((first["status"], first["refresh"]), ("match", []))
+        self.assertEqual((second["environment"], second["refresh"][0]["acquire"]), ("prod", "snapshot"))
+        self.assertIn("stale", second["refresh"][0]["reasons"][0])
+
+        entries[0]["snapshot"] = "../missing.json"
+        manifest.write_text(json.dumps({"schema": 1, "targets": entries}))
+        code, out, err = run(args)
+        self.assertEqual(code, 2, err)
+        first, second = json.loads(out)["targets"]
+        self.assertEqual(first["status"], "invalid")
+        self.assertEqual(second["status"], "unverified")
+
     def test_all_three_agree_matches_only_observed_scope(self):
         code, report, _ = self.compare("snapshot-once.json")
         self.assertEqual((code, report["status"]), (0, "match"))

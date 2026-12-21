@@ -38,18 +38,30 @@ python3 -m specbridge impact example native/old.c native/reserve.c --base ../pre
 C のビルドでコンパイラが出力する Make 形式の依存ファイル（`cc -MD -MP -MF build.d`）から、上の形式の一覧を作る。コンパイルはプロジェクトルートで実行し、依存ファイルもルート内に置く。
 
 ```sh
-cc -std=c11 -MD -MP -MF build/reserve.d -c native/reserve.c -o build/reserve.o
+(cd example && mkdir -p build && cc -std=c11 -MD -MP -MF build/reserve.d -c native/reserve.c -o build/reserve.o)
 python3 -m specbridge deps example build/reserve.d --revision abc > example/deps.json
 ```
 
 - 各規則の最初の前提条件をコンパイル対象、残りを直接の依存先とする。プロジェクト外の絶対パス（システムヘッダ）は除外し、件数だけ数える。プロジェクト内の絶対パスはルート相対に直す。
 - コンパイル対象がプロジェクト外、または列挙したファイルが存在しない場合は入力不正で終了 2。
 - `--check deps.json` を付けると、登録済みの一覧と比べる。ビルドで観測した辺が一覧にない場合は missing として終了 1。一覧にあるが観測されなかった辺は unobserved として表示し、終了値には影響しない。登録が多い分には影響範囲が広がるだけで、見落としにはならないため。比較対象は依存ファイルに現れたコンパイル対象だけ。登録済み一覧の revision が `--revision` と違えば入力不正。
-- Lean・Scala の依存は扱わない。依存ファイルを出すビルドに限る。
 
-## 次の課題
+## Lean と Scala の依存を取得する
 
-- Lean（lake）と Scala のビルドから依存を取り出す。
-- [再取得判断](runtime-snapshot-v1.md)を複数環境で一括実行し、変更のない日にも失効を検出する。
+Lean では `--lake` に Lake プロジェクトのディレクトリを指定し、プロジェクトルート相対のソースを渡す。各ソースについて `lake env lean --src-deps` で直接 import の解決先を取得する。外部ツールチェーンと Lake がダウンロードしたパッケージは対象外。推移的な影響も調べる場合は、途中のプロジェクト内モジュールも指定する。
+
+```sh
+python3 -m specbridge deps example --lake formal --revision abc \
+  formal/Oracle.lean formal/SpecBridge/Reservation.lean
+```
+
+Scala デモでは `specbridgeDeps` タスクが sbt/Zinc のコンパイル分析から Make 形式の依存ファイルを出す。Zinc が同じコンパイル単位でメンバー参照として記録したソース間依存が対象。別の sbt サブプロジェクトや外部 JAR への依存は含まない。
+
+```sh
+(cd example/scala && sbt specbridgeDeps)
+python3 -m specbridge deps example scala/target/specbridge.d --revision abc
+```
+
+C・Scala の依存ファイルと Lean ソースは同じ `deps` 呼び出しに渡せる。それぞれ同じリビジョンで取得し、`--check` で登録漏れを検出する。
 
 一覧だけを根拠に CI の検査を省略せず、孤立した要求は引き続き設計リントの TRACE001 で確認する。
