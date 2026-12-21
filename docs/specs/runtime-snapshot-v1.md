@@ -114,3 +114,29 @@ python3 -m specbridge compare-runtime example --target runtime/cloudflare-stagin
 ```
 
 この例では障害注入だけが1秒超過する。JSON の refresh に check、acquire、reasons を返す。配送方式の不一致は独立に残るため終了 1。スナップショットが対象外・期限切れ・観測不足なら先に snapshot を再取得し、比較を再実行する。再配信時の効果が未評価なら fault_injection が必要になる。再取得対象がなければ空配列。コマンド自体は外部アクセスや障害注入を行わない。
+
+### 複数環境の一括実行
+
+`refresh-runtime ROOT --manifest PATH` は 1 回の評価時刻で全対象を検査する。ファイルパスはすべて ROOT 相対。manifest には `schema: 1` と空でない `targets` 配列を指定する。対象は環境・コンポーネント・ルールの組で一意にし、必要に応じて `fault_evidence` と配備の `revision` を指定する。
+
+```json
+{
+  "schema": 1,
+  "targets": [
+    {
+      "target": "runtime/cloudflare-staging.json",
+      "snapshot": "runtime/evidence/cloudflare-staging-d1-snapshot.json",
+      "fault_evidence": "histories/evidence/fault-injection-cloudflare-staging.json"
+    }
+  ]
+}
+```
+
+この内容を `example/runtime/refresh.json` に保存した場合、次のコマンドで取得済みの証跡の期限を検査できる。別環境の対象と証跡を同じ配列に追加できる。
+
+```sh
+python3 -m specbridge refresh-runtime example --manifest runtime/refresh.json \
+  --now 2026-12-22T00:08:13Z
+```
+
+結果の JSON には対象ごとの比較結果、再取得理由、または入力エラーが manifest の順で含まれる。終了値の優先順は 2（入力不正）、1（不一致）、3（未評価）、0（全対象が一致）。`--now` を省略すると現在時刻で評価するため、ソースに変更がなくても期限切れを検出できる。実際の証跡取得は呼び出し側が行う。

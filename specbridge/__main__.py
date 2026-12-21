@@ -52,17 +52,8 @@ def compare_runtime_cmd(argv):
     try:
         root = args.root.resolve(strict=True)
         project, target = load_project(root, args.config), runtime.load_target(root, args.target)
-        fault = bounds = None
-        if args.fault_evidence:
-            from .histories import load_bounds
-            fault = runtime.load_fault_evidence(args.fault_evidence)
-            rule = project.rules.get(target["rule"])
-            if rule is None:
-                raise Invalid(f'target.rule: unknown rule {target["rule"]}')
-            if fault["rule"] == target["rule"]:
-                bounds = load_bounds(root, fault["bounds"]["file"], rule.obj)
-        report = runtime.compare_runtime(project, target, runtime.load_snapshot(args.snapshot),
-                                         runtime.now_from(args.now), args.revision, fault, bounds)
+        report = runtime.compare_files(root, project, target, args.snapshot, runtime.now_from(args.now),
+                                       args.revision, args.fault_evidence)
         if args.refresh_plan:
             report["refresh"] = runtime.refresh_plan(report)
     except ERRORS as exc:
@@ -72,6 +63,26 @@ def compare_runtime_cmd(argv):
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         print(runtime.render_text(report))
+    return runtime.EXIT[report["status"]]
+
+
+def refresh_runtime_cmd(argv):
+    from . import runtime
+    parser = argparse.ArgumentParser(prog="specbridge refresh-runtime",
+                                     description="Plan evidence refresh for multiple runtime targets.")
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--manifest", required=True, help="root-relative batch manifest")
+    parser.add_argument("--config", default="specbridge.json")
+    parser.add_argument("--now", help="evaluation clock (RFC 3339)")
+    args = parser.parse_args(argv)
+    try:
+        root = args.root.resolve(strict=True)
+        project = load_project(root, args.config)
+        report = runtime.refresh_batch(root, project, args.manifest, runtime.now_from(args.now))
+    except ERRORS as exc:
+        print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, ensure_ascii=False, indent=2))
     return runtime.EXIT[report["status"]]
 
 
@@ -162,21 +173,22 @@ def deps_cmd(argv):
     from . import deps
     parser = argparse.ArgumentParser(
         prog="specbridge deps",
-        description="Build a dependency graph from compiler depfiles (cc -MD), or check a registered one. "
+        description="Build a dependency graph from Make depfiles and Lean sources, or check a registered one. "
                     "Exit: 0 generated or covered, 1 registered graph misses observed edges, 2 invalid input.")
     parser.add_argument("root", type=Path)
-    parser.add_argument("depfiles", nargs="+", help="root-relative Make depfiles from a build run in root")
+    parser.add_argument("depfiles", nargs="+", help="root-relative Make depfiles or Lean sources with --lake")
     parser.add_argument("--revision", required=True, help="revision the build was made from")
+    parser.add_argument("--lake", metavar="DIR", help="use Lake in this root-relative directory")
     parser.add_argument("--check", metavar="GRAPH", help="registered graph (root-relative) to compare")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(argv)
-    root = args.root.resolve(strict=True)
     try:
+        root = args.root.resolve(strict=True)
         if not args.check:
-            graph, _ = deps.build_graph(root, args.depfiles, args.revision)
+            graph, _ = deps.build_graph(root, args.depfiles, args.revision, lake_dir=args.lake)
             print(json.dumps(graph, ensure_ascii=False, indent=2))
             return 0
-        report = deps.check(root, args.depfiles, args.revision, args.check)
+        report = deps.check(root, args.depfiles, args.revision, args.check, lake_dir=args.lake)
     except ERRORS as exc:
         print(f"input error: {exc}", file=sys.stderr)
         return 2
@@ -192,7 +204,8 @@ def deps_cmd(argv):
     return 1 if report["missing"] else 0
 
 
-COMMANDS = {"deps": deps_cmd, "impact": impact_cmd,"compare-runtime": compare_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
+COMMANDS = {"deps": deps_cmd, "impact": impact_cmd,"compare-runtime": compare_runtime_cmd,
+            "refresh-runtime": refresh_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
             "explore-histories": explore_histories_cmd}
 
 
