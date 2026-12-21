@@ -37,6 +37,17 @@ def load_graph(root, filename, revision):
     return graph
 
 
+def dependency_closure(graph, sources):
+    seen = set(sources)
+    pending = list(seen)
+    while pending:
+        for child in graph.get(pending.pop(), ()):
+            if child not in seen:
+                seen.add(child)
+                pending.append(child)
+    return seen
+
+
 def lookup(root, config, paths, filename, revision):
     project = load_project(root, config)
     graph = load_graph(root, filename, revision)
@@ -58,13 +69,7 @@ def lookup(root, config, paths, filename, revision):
             path = normalized(name)
             if path in paths:
                 reasons.append({"file": path, "role": role})
-        seen = set(refs.values())
-        pending = list(seen)
-        while pending:
-            for child in graph.get(pending.pop(), ()):
-                if child not in seen:
-                    seen.add(child)
-                    pending.append(child)
+        seen = dependency_closure(graph, refs.values())
         for path in sorted((seen - set(refs.values())) & paths):
             reasons.append({"file": path, "role": "indirect"})
         if reasons:
