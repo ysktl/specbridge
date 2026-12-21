@@ -132,7 +132,7 @@ python3 -m specbridge compare-runtime example --target runtime/cloudflare-stagin
 }
 ```
 
-この内容を `example/runtime/refresh.json` に保存した場合、次のコマンドで取得済みの証跡の期限を検査できる。別環境の対象と証跡を同じ配列に追加できる。
+同梱の `example/runtime/refresh.json` を使い、次のコマンドで取得済みの証跡の期限を検査できる。別環境の対象と証跡を同じ配列に追加できる。
 
 ```sh
 python3 -m specbridge refresh-runtime example --manifest runtime/refresh.json \

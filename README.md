@@ -98,3 +98,11 @@ python3 scripts/verify_demo.py --lean-c-only
 - 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。変更影響に基づく増分検査、強制レビュー、SARIFは本番化計画であり未実装。
 - `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
 - [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。
+
+### CI と証跡の定期検査
+
+PR と main への push で全単体テスト・設計リントとデモを別ジョブで実行する。デモは `python3 scripts/verify_demo.py --incremental` で Lean ツールチェーン、Lake のビルド結果と Coursier の依存キャッシュを利用する。公理監査・受入例・289 組の比較は毎回行う。ローカルでクリーンビルドする場合はオプションを外す。
+
+Actions の変更時は `gh actions-lock` でロックファイルを更新し、`gh actions-lock --verify` で検証する。
+
+Runtime evidence は毎日 09:17 JST、手動実行時、PR で [manifest](example/runtime/refresh.json) にある保存済み証跡を現在時刻で評価する。各対象の状態と再取得理由はジョブ概要、詳細は成果物 `runtime-refresh` の `refresh.json` に残る。サンプルには既知の配送不一致があるため、不一致・未評価も報告対象とし、入力不正や実行エラーはジョブを失敗させる。実環境への接続や障害注入は行わない。

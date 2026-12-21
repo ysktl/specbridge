@@ -43,16 +43,23 @@ def check_acceptance(text):
             raise RuntimeError(f"independent acceptance: {stock}/{request}: expected {expected}, got {actual}")
 
 
+def prepare_formal(temp, incremental):
+    source = ROOT / "example/formal"
+    if incremental:
+        return source
+    return shutil.copytree(source, temp / "formal",
+                           ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--scala-cli-jar", type=Path, help="use java -jar instead of a scala-cli executable")
     p.add_argument("--lean-c-only", action="store_true", help="explicitly omit Scala/Kyo verification")
+    p.add_argument("--incremental", action="store_true", help="reuse Lake build outputs in example/formal")
     opts = p.parse_args()
     with TemporaryDirectory(prefix="specbridge-demo-") as tmp:
         temp = Path(tmp)
-        formal = temp / "formal"
-        shutil.copytree(ROOT / "example/formal", formal,
-                        ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
+        formal = prepare_formal(temp, opts.incremental)
         native = temp / ("reserve.exe" if os.name == "nt" else "reserve")
         oracle = temp / "lean-grid.txt"
         build_log = run(["lake", "build"], cwd=formal, timeout=180)
