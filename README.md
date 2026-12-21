@@ -34,6 +34,8 @@ python3 -m specbridge impact example native/reserve.c
 
 在庫予約の `RULE-STOCK-001`、関連する `FR-001` と `FR-002`、参照元の種別が表示される。複数パスと `--format json` に対応。`--base 旧版のルート` で削除・改名を追跡し、`--dependencies deps.json --revision REV` で登録した間接依存もたどる。宣言にないパスは未評価（終了 3）。依存一覧は `deps` で C・Lean・Scala のビルド情報から生成でき、`--check` で登録漏れを検出する（終了 1）。[変更影響分析の仕様](docs/specs/impact-v1.md)に判定範囲をまとめた。
 
+取得済み証跡の再利用条件は `evidence record` で記録し、`evidence check` で照合できる。期限切れや入力・ツールチェーンの変更をルール・環境・検査ごとに確認できる。[証跡レジストリの仕様](docs/specs/evidence-registry-v1.md)
+
 ### 配備の事実と照合する（v0.2 プレビュー）
 
 設計文書とLeanの前提を、配備から取得した事実と別々に比べる。設計リントとは別の結果として表示する。
@@ -95,7 +97,7 @@ python3 scripts/verify_demo.py --lean-c-only
 ## 非目標と導入上の注意
 
 - 漏れのない意味理解や、Markdownからの自動コード生成を保証しない。設計リントは、**構造化して宣言済みの事実**と組み込みルールに限定する。検出範囲外は未評価。
-- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。変更影響に基づく増分検査、強制レビュー、SARIFは本番化計画であり未実装。
+- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。変更影響の候補は計算できるが、これに基づく検査の省略、担当者への通知、強制レビュー、SARIFは未実装。
 - `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
 - [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。
 

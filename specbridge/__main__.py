@@ -204,7 +204,39 @@ def deps_cmd(argv):
     return 1 if report["missing"] else 0
 
 
-COMMANDS = {"deps": deps_cmd, "impact": impact_cmd,"compare-runtime": compare_runtime_cmd,
+def evidence_cmd(argv):
+    from . import evidence
+    from .runtime import now_from
+
+    parser = argparse.ArgumentParser(prog="specbridge evidence")
+    commands = parser.add_subparsers(dest="mode", required=True)
+    for mode in ("record", "check"):
+        command = commands.add_parser(mode)
+        command.add_argument("root", type=Path)
+        command.add_argument("--manifest", required=True, help="root-relative evidence input manifest")
+        command.add_argument("--config", default="specbridge.json")
+        command.add_argument("--dependencies", help="root-relative dependency graph")
+        command.add_argument("--revision", help="revision of the dependency graph")
+        if mode == "check":
+            command.add_argument("--registry", required=True, help="root-relative recorded evidence registry")
+            command.add_argument("--now", help="evaluation clock (RFC 3339)")
+    args = parser.parse_args(argv)
+    try:
+        root = args.root.resolve(strict=True)
+        current = evidence.fingerprint(root, args.config, args.manifest, args.dependencies, args.revision)
+        if args.mode == "record":
+            report = {"schema": evidence.REGISTRY, "entries": [current[key] for key in sorted(current)]}
+        else:
+            report = evidence.compare(root, current, args.registry, now_from(args.now))
+    except ERRORS as exc:
+        print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 3 if report.get("status") == "stale" else 0
+
+
+COMMANDS = {"deps": deps_cmd, "impact": impact_cmd, "evidence": evidence_cmd,
+            "compare-runtime": compare_runtime_cmd,
             "refresh-runtime": refresh_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
             "explore-histories": explore_histories_cmd}
 
