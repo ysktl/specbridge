@@ -7,7 +7,6 @@ workflows:
         - 'actions/cache@v5.1.0'
         - 'actions/checkout@v6.1.0'
         - 'github/gh-actions-lock@verify/v0.5.1'
-        - 'virtuslab/scala-cli-setup@v1.20.0'
     '.github/workflows/refresh.yml':
         - 'actions/checkout@v6.1.0'
         - 'actions/upload-artifact@v6.0.0'
@@ -32,8 +31,3 @@ dependencies:
         commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
         owner_id: 9919
         repo_id: 1217640442
-    'virtuslab/scala-cli-setup@v1.20.0':
-        ref: 'v1.20.0'
-        commit: 'sha1-0b57d2d7e6e84c3210bdd617e0b4267a67b6c8a5'
-        owner_id: 5324131
-        repo_id: 462774884
