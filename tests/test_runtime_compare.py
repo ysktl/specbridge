@@ -223,6 +223,20 @@ class FaultEvidenceTests(unittest.TestCase):
         report = json.loads(out)
         return code, next(i for i in report["items"] if i["id"] == "effect_once_under_redelivery"), err
 
+    def test_refresh_plan_distinguishes_expiry_and_preserves_delivery_mismatch(self):
+        for now, expected in [("2026-12-22T00:08:12Z", []),
+                              ("2026-12-22T00:08:13Z", ["fault_injection"]),
+                              ("2026-12-22T01:02:41Z", ["snapshot"])]:
+            with self.subTest(now=now):
+                code, out, err = run(["compare-runtime", str(EXAMPLE), "--target", "runtime/cloudflare-staging.json",
+                                      "--snapshot", str(self.snapshot()), "--fault-evidence", str(self.evidence()),
+                                      "--now", now, "--refresh-plan", "--format", "json"])
+                self.assertEqual(code, 3 if expected == ["snapshot"] else 1, err)
+                plan = json.loads(out)["refresh"]
+                self.assertEqual([action["acquire"] for action in plan], expected)
+                if plan:
+                    self.assertIn("stale", plan[0]["reasons"][0])
+
     def test_live_export_and_fault_injection_replay_to_committed_report(self):
         export_data = json.loads((self.RUNTIME / "cloudflare-staging-d1-export.json").read_text())
         snapshot = json.loads((self.RUNTIME / "cloudflare-staging-d1-snapshot.json").read_text())

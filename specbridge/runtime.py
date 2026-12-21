@@ -185,11 +185,15 @@ def fault_problems(evidence, rule, snapshot, bounds, now):
     return problems
 
 
-def judge_effect(item, rule, snapshot, evidence, bounds, now):
+def judge_effect(item, rule, snapshot, evidence, bounds, now, max_age):
     """Replace the unverified effect_once_under_redelivery item using fault-injection evidence."""
     source = {"path": evidence["implementation"]["path"], "sha256": evidence["implementation"]["sha256"]} \
         if isinstance(evidence.get("implementation"), dict) else None
     problems = fault_problems(evidence, rule, snapshot, bounds, now)
+    if not problems:
+        age = now - parse_time(evidence["finished_at"], "fault evidence.finished_at")
+        if age > timedelta(seconds=max_age):
+            problems.append(f"stale: fault injection finished {int(age.total_seconds())}s ago, policy allows {max_age}s")
     if problems:
         return {**item, "fault_evidence_problems": problems}
     scope = {"implementation": source, "deployed_revision": snapshot["deployed_revision"],
@@ -292,7 +296,7 @@ def compare_runtime(project, target, snapshot, now, revision=None, fault_evidenc
         else:
             items.extend(COMPARATORS[check](rule_entry, arch_entry, snapshot["facts"]))
     if fault_evidence is not None and not problems:
-        items = [judge_effect(i, rule_entry.obj, snapshot, fault_evidence, bounds, now)
+        items = [judge_effect(i, rule_entry.obj, snapshot, fault_evidence, bounds, now, target["max_age_seconds"])
                  if i["id"] == "effect_once_under_redelivery" else i for i in items]
     statuses = {i["status"] for i in items}
     status = "mismatch" if "mismatch" in statuses else "unverified" if "unverified" in statuses else "match"
@@ -310,6 +314,14 @@ def compare_runtime(project, target, snapshot, now, revision=None, fault_evidenc
         "items": items,
         "limits": "検査した項目と取得した配備リビジョンの範囲での判定。本番リリース許可ではない。",
     }
+
+
+def refresh_plan(report):
+    """Only request evidence for unresolved checks, preserving independent mismatches."""
+    return [{"check": item["id"],
+             "acquire": "fault_injection" if item["id"] == "effect_once_under_redelivery" else "snapshot",
+             "reasons": report["evidence_problems"] or item.get("fault_evidence_problems") or [item["reason"]]}
+            for item in report["items"] if item["status"] == "unverified"]
 
 
 def render_text(report):
@@ -342,6 +354,8 @@ def render_text(report):
         for key, label in (("reason", "理由"), ("witness", "反例候補"), ("proposal", "修正案"), ("limits", "範囲")):
             if key in item:
                 lines.append(f"  {label}: {item[key]}")
+    for action in report.get("refresh", []):
+        lines.append(f'  再取得: {action["acquire"]} ({action["check"]})')
     lines.append(f'runtime_conformance: {report["status"]}; {report["limits"]}')
     return "\n".join(lines)
 

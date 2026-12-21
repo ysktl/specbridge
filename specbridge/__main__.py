@@ -44,6 +44,7 @@ def compare_runtime_cmd(argv):
     parser.add_argument("--config", default="specbridge.json")
     parser.add_argument("--revision", help="expected deployed revision; a different snapshot is not compared")
     parser.add_argument("--now", help="evaluation clock (RFC 3339); defaults to the current time")
+    parser.add_argument("--refresh-plan", action="store_true", help="list evidence to reacquire")
     parser.add_argument("--fault-evidence", type=Path,
                         help="fault-injection report for the same deployed revision (scripts/inject_faults_cloudflare.py)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
@@ -62,6 +63,8 @@ def compare_runtime_cmd(argv):
                 bounds = load_bounds(root, fault["bounds"]["file"], rule.obj)
         report = runtime.compare_runtime(project, target, runtime.load_snapshot(args.snapshot),
                                          runtime.now_from(args.now), args.revision, fault, bounds)
+        if args.refresh_plan:
+            report["refresh"] = runtime.refresh_plan(report)
     except ERRORS as exc:
         print(f"input error: {exc}", file=sys.stderr)
         return 2
@@ -113,7 +116,83 @@ def explore_histories_cmd(argv):
     return 1 if report["status"] == "counterexamples" else 0
 
 
-COMMANDS = {"compare-runtime": compare_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
+def impact_cmd(argv):
+    from .impact import impact
+    parser = argparse.ArgumentParser(prog="specbridge impact",
+                                     description="List rules to revisit from declared file dependencies.")
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--base", type=Path, help="previous project root")
+    parser.add_argument("--base-config")
+    parser.add_argument("--dependencies", help="dependency graph relative to root")
+    parser.add_argument("--revision", help="expected graph revision")
+    parser.add_argument("--base-dependencies")
+    parser.add_argument("--base-revision")
+    parser.add_argument("changed", nargs="+", help="changed repository-relative paths")
+    parser.add_argument("--config", default="specbridge.json")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+    try:
+        report = impact(args.root.resolve(strict=True), args.config, args.changed,
+                        base=args.base.resolve(strict=True) if args.base else None, base_config=args.base_config,
+                        dependencies=args.dependencies, revision=args.revision,
+                        base_dependencies=args.base_dependencies, base_revision=args.base_revision)
+    except ERRORS as exc:
+        print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    if args.format == "json":
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        for item in report["affected"]:
+            print(f'{item["rule"]} [{item["context"]}] {", ".join(item["requirements"])}')
+            if "change" in item:
+                print(f'  {item["change"]}')
+            if "previous" in item:
+                prior = item["previous"]
+                print(f'  base [{prior["context"]}] {", ".join(prior["requirements"])}')
+                for reason in prior["reasons"]:
+                    print(f'    {reason["role"]}: {reason["file"]}')
+            for reason in item["reasons"]:
+                print(f'  {reason["role"]}: {reason["file"]}')
+        for path in report["unmapped"]:
+            print(f"unmapped (未評価): {path}")
+    return 3 if report["unmapped"] else 0
+
+
+def deps_cmd(argv):
+    from . import deps
+    parser = argparse.ArgumentParser(
+        prog="specbridge deps",
+        description="Build a dependency graph from compiler depfiles (cc -MD), or check a registered one. "
+                    "Exit: 0 generated or covered, 1 registered graph misses observed edges, 2 invalid input.")
+    parser.add_argument("root", type=Path)
+    parser.add_argument("depfiles", nargs="+", help="root-relative Make depfiles from a build run in root")
+    parser.add_argument("--revision", required=True, help="revision the build was made from")
+    parser.add_argument("--check", metavar="GRAPH", help="registered graph (root-relative) to compare")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+    root = args.root.resolve(strict=True)
+    try:
+        if not args.check:
+            graph, _ = deps.build_graph(root, args.depfiles, args.revision)
+            print(json.dumps(graph, ensure_ascii=False, indent=2))
+            return 0
+        report = deps.check(root, args.depfiles, args.revision, args.check)
+    except ERRORS as exc:
+        print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    if args.format == "json":
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        for edge in report["missing"]:
+            print(f'missing: {edge["source"]} -> {edge["dependency"]}')
+        for edge in report["unobserved"]:
+            print(f'unobserved: {edge["source"]} -> {edge["dependency"]}')
+        print(f'dependencies: {report["status"]}; {len(report["sources"])} sources observed, '
+              f'{report["external"]} files outside the project ignored')
+    return 1 if report["missing"] else 0
+
+
+COMMANDS = {"deps": deps_cmd, "impact": impact_cmd,"compare-runtime": compare_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
             "explore-histories": explore_histories_cmd}
 
 
