@@ -1,110 +1,120 @@
-# SpecBridge（仮称） v0.3.0.dev0
+# SpecBridge (working title) v0.3.0.dev0
 
-**Large規模の設計文書から、設計の不一致を指摘し、Lean 4の証明とC／Scala 3（Kyo）の証跡を分離して追うためのOSSスターター。** Leanのビルドが通っても、要求の取り違えや、実行環境の想定漏れはなくならない。SpecBridgeはこの差を最初に検査する。自然言語の自動証明器でも、汎用コードジェネレータでもない。
+English · [日本語](README.ja.md)
 
-## すぐ試す
+## First draft
 
-Python 3.11以降。設計リントの実行時依存は標準ライブラリのみ。リントは対象プロジェクトのコードを実行しない。
+| Module | Expression | Tool | Responsibility |
+| --- | --- | --- | --- |
+| Requirements | Direct instructions | Markdown | Human |
+| Domain rules | Modularized responsibilities<br>Clearly separated dependencies | Lean 4 | Human → AI |
+| Execution and interpretation (errors) | Track effects with intersection types | Scala 3 (Kyo) | AI |
+
+**An open-source starter for detecting inconsistencies in large design documents and tracking Lean 4 proofs separately from C and Scala 3 (Kyo) evidence.** A successful Lean build does not eliminate misunderstood requirements or missing assumptions about the execution environment. SpecBridge checks this gap first. It is neither an automatic prover for natural language nor a general-purpose code generator.
+
+## Quick start
+
+Python 3.11 or later is required. Design linting depends only on the standard library and does not execute the target project's code.
 
 ```sh
 python3 -m unittest discover -s tests -v
 
-# 意図的に不一致のない参照設計。終了 0 は設計リントのみ。
+# Reference design with no intentional inconsistencies. Exit 0 applies only to design linting.
 python3 -m specbridge example
 
-# 同じ要求・Lean・C・Scalaのまま、想定するアーキテクチャだけ変更。終了 1 が期待値。
+# Change only the assumed architecture, keeping the requirements, Lean, C, and Scala the same. Expect exit 1.
 python3 -m specbridge example --config specbridge-drift.json --format json
 ```
 
-終了値は 0 = 既知の設計差分なし、1 = 指摘あり、2 = 入力不正／未対応。0は「証明済み」「本番投入可」を意味しない。JSONは `schema: 1`。診断結果には `code`、`rule`、`file`、`line`、`reason`、`witness`、`proposal` があり、報告だけでソースを書き換えない。
+Exit codes: 0 = no known design differences, 1 = findings, 2 = invalid or unsupported input. Exit 0 does not mean “proved” or “production-ready.” JSON output uses `schema: 1`. Diagnostics contain `code`, `rule`, `file`, `line`, `reason`, `witness`, and `proposal`; reporting does not modify source files.
 
-| 検出するずれ | 例 |
+| Detected difference | Example |
 | --- | --- |
-| 配送と重複処理 | 単回配送を前提とした定理と、再配送されるキュー。原子的な業務ID記録がない。 |
-| ACK・コミット・回復の順序 | 成功応答後、コミット前のクラッシュがモデル外。ジャーナル再実行で効果が二重になる。 |
-| 並行性と更新の原子性 | 直列モデルのまま複数ワーカーへ移行。読み取りと更新が別操作。 |
-| 数値境界と要求 | Cの宣言上限またはモデルの上限が、要求範囲より狭い。 |
-| トレーサビリティ | 要求IDにルールがつながらない。リンク先のパスが存在しない場合は入力不正。 |
+| Delivery and duplicate handling | A theorem assumes single delivery, but the queue redelivers and no business ID is recorded atomically. |
+| ACK, commit, and recovery order | A crash after a successful response but before commit is outside the model; journal replay duplicates an effect. |
+| Concurrency and update atomicity | Multiple workers replace a serial model while reads and updates remain separate operations. |
+| Numeric bounds and requirements | A declared C or model limit is narrower than the required range. |
+| Traceability | No rule connects to a requirement ID. A nonexistent linked path is invalid input. |
 
-### 変更したファイルから関連ルールを探す
+### Find rules related to changed files
 
 ```sh
 python3 -m specbridge impact example native/reserve.c
 ```
 
-在庫予約の `RULE-STOCK-001`、関連する `FR-001` と `FR-002`、参照元の種別が表示される。複数パスと `--format json` に対応。`--base 旧版のルート` で削除・改名を追跡し、`--dependencies deps.json --revision REV` で登録した間接依存もたどる。宣言にないパスは未評価（終了 3）。依存一覧は `deps` で C・Lean・Scala のビルド情報から生成でき、`--check` で登録漏れを検出する（終了 1）。[変更影響分析の仕様](docs/specs/impact-v1.md)に判定範囲をまとめた。
+This displays inventory reservation rule `RULE-STOCK-001`, related requirements `FR-001` and `FR-002`, and the types of references. Multiple paths and `--format json` are supported. Use `--base OLD_ROOT` to track deletions and renames, and `--dependencies deps.json --revision REV` to follow registered indirect dependencies. Undeclared paths are unevaluated (exit 3). The `deps` command can generate dependency lists from C, Lean, and Scala build information; `--check` detects omissions (exit 1). See the [change impact specification](docs/specs/impact-v1.md) for its scope.
 
-取得済み証跡の再利用条件は `evidence record` で記録し、`evidence check` で照合できる。期限切れや入力・ツールチェーンの変更をルール・環境・検査ごとに確認できる。[証跡レジストリの仕様](docs/specs/evidence-registry-v1.md)
+Record conditions for reusing collected evidence with `evidence record` and check them with `evidence check`. Expiration and input or toolchain changes can be checked per rule, environment, and check. See the [evidence registry specification](docs/specs/evidence-registry-v1.md).
 
-### 配備の事実と照合する（v0.2 プレビュー）
+### Compare deployment facts (v0.2 preview)
 
-設計文書とLeanの前提を、配備から取得した事実と別々に比べる。設計リントとは別の結果として表示する。
+Compare design documents and Lean assumptions independently with facts collected from a deployment. Results are reported separately from design linting.
 
 ```sh
-# 再配信ありの配備（Cloudflare Queuesのエクスポートを正規化したfixture）。終了 1 が期待値。
+# Deployment with redelivery (a normalized Cloudflare Queues export fixture). Expect exit 1.
 python3 -m specbridge compare-runtime example --target runtime/stock-staging.json \
   --snapshot tests/fixtures/runtime/snapshot-redelivery.json --now 2026-12-21T00:00:00Z
 
-# 読み取り専用エクスポート → スナップショット（ネットワーク接続なし）
+# Read-only export → snapshot (no network connection)
 python3 -m specbridge normalize-cloudflare tests/fixtures/runtime/cloudflare-export.json --context stock
 ```
 
-終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。検証環境（Cloudflare Workers + Queues、`staging`）の読み取り専用エクスポート1件でも確認済み。証跡は [example/runtime/evidence/](example/runtime/evidence/) にあり、記録時刻を `--now` に渡すと再現できる。`--fault-evidence` に同じ配備リビジョンで取った障害注入の証跡を渡すと、「再配信時に効果1回」をその証跡で判定する（検証環境では範囲内で一致）。
+Exit codes: 0 = consistent within the observed scope, 1 = mismatch, 2 = invalid input, 3 = unevaluated (missing or expired facts, or wrong environment or revision). Updating only the Markdown design to match the deployment leaves a mismatch if the Lean model still declares single delivery. Even after updating both, “one effect on redelivery” remains unevaluated. See [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md). This was also checked against one read-only export from a staging deployment (Cloudflare Workers + Queues). Evidence is in [example/runtime/evidence/](example/runtime/evidence/); pass its recording time to `--now` to reproduce the result. Passing fault-injection evidence from the same deployment revision via `--fault-evidence` evaluates “one effect on redelivery” against that evidence (consistent within scope in staging).
 
-`compare-runtime --refresh-plan` で未評価項目に必要な証跡を表示する。障害注入の終了時刻にも配備先の有効期間を適用する。
+`compare-runtime --refresh-plan` shows the evidence needed for unevaluated items. The deployment target's validity period also applies to the fault injection end time.
 
-### 障害履歴を探索する（v0.3 プレビュー）
+### Explore failure histories (v0.3 preview)
 
-アーキテクチャの宣言値を状態機械に写し、再配信・ACK消失・クラッシュ・リース切れ・ジャーナル再実行・並行実行を含む履歴を有限範囲で全探索する。`intent` の不変条件ごとに最短の反例を出す。
+Map declared architecture values to a state machine and exhaustively explore bounded histories including redelivery, lost ACKs, crashes, lease expiry, journal replay, and concurrency. The command reports a shortest counterexample for each `intent` invariant.
 
 ```sh
-python3 -m specbridge explore-histories example --bounds histories/stock.json                                # 終了 0
-python3 -m specbridge explore-histories example --bounds histories/stock.json --config specbridge-drift.json   # 終了 1
+python3 -m specbridge explore-histories example --bounds histories/stock.json                                # exit 0
+python3 -m specbridge explore-histories example --bounds histories/stock.json --config specbridge-drift.json   # exit 1
 ```
 
-参照ワーカー（SQLite、1トランザクションで重複記録と減算）には `python3 scripts/inject_faults.py` で同じ範囲の障害（クラッシュ点・ACK消失）を実プロセスに注入する。終了値は 0 = 範囲内に反例なし、1 = 反例あり、2 = 入力不正。検証環境（Cloudflare Queues + D1）では `scripts/inject_faults_cloudflare.py` で同じ範囲の障害を実キューに流し、証跡を [example/histories/evidence/](example/histories/evidence/) に置いている。設計リントの `ARCH001`〜`ARCH004` とは、アーキテクチャ値の全96通りで検出結果が一致することをテストで確認している。詳細は [Failure histories v1](docs/specs/failure-histories-v1.md)。
+Run `python3 scripts/inject_faults.py` to inject faults in the same scope (crash points and lost ACKs) into a real reference worker process using SQLite and one transaction for duplicate recording and subtraction. Exit codes: 0 = no counterexample within bounds, 1 = counterexample found, 2 = invalid input. In staging (Cloudflare Queues + D1), `scripts/inject_faults_cloudflare.py` sends faults in the same scope through a real queue; evidence is in [example/histories/evidence/](example/histories/evidence/). Tests confirm that findings agree with design lint rules `ARCH001`–`ARCH004` for all 96 combinations of architecture values. See [Failure histories v1](docs/specs/failure-histories-v1.md).
 
-複数環境の証跡の期限は `refresh-runtime ROOT --manifest PATH` で一括検査できる。入力形式は [配備スナップショット](docs/specs/runtime-snapshot-v1.md#複数環境の一括実行) を参照。
+Use `refresh-runtime ROOT --manifest PATH` to check evidence expiration across environments in one batch. See [deployment snapshots](docs/specs/runtime-snapshot-v1.md#複数環境の一括実行) for the input format.
 
-### Lean → C → Scala/Kyo を縦断する
+### Trace Lean → C → Scala/Kyo
 
-Linuxでの実行を想定。Lean 4のバージョンは `example/formal/lean-toolchain`。C11コンパイラ、JDK 21、Scala CLIが必要。依存バージョンはScalaソースで固定。
+The demo targets Linux. The Lean 4 version is specified in `example/formal/lean-toolchain`. A C11 compiler, JDK 21, and Scala CLI are required. Dependency versions are pinned in the Scala source.
 
 ```sh
 python3 scripts/verify_demo.py
-# Scala CLIをjarで取得した場合
+# If Scala CLI was downloaded as a JAR
 python3 scripts/verify_demo.py --scala-cli-jar /path/to/scala-cli.jar
-# Scala/Kyoを実行しない明示的な縮退モード
+# Explicit reduced mode without Scala/Kyo
 python3 scripts/verify_demo.py --lean-c-only
 ```
 
-1. 独立したLakeプロジェクトで定理2件をビルド。指定定理の推移的公理を監査し `sorryAx` や独自公理を認めない。
-2. **Leanから生成していない受入例5件**を実行可能モデルと照合する。
-3. Leanをオラクルとして実行し、在庫・要求数それぞれ0〜16の全289組のC出力を比較する。
-4. Scala/Kyoが同じCバイナリを別プロセスで起動し、終了状態・件数・順序・各値をLeanと比較する。
+1. Build two theorems in an independent Lake project. Audit their transitive axioms, rejecting `sorryAx` and custom axioms.
+2. Compare **five acceptance examples not generated from Lean** with the executable model.
+3. Run Lean as an oracle and compare C output for all 289 combinations of stock and request quantities from 0 to 16.
+4. Have Scala/Kyo launch the same C binary as a separate process and compare its exit status, count, order, and values with Lean.
 
-これは有限領域での実行照合。一般のCの完全正当性、FFIの安全性、分散ワーカーの耐久性は証明していない。デモは意図的に、証明可能な純粋な計算コアと、別途運用証拠が必要な境界を分けている。
+This is execution comparison over a finite domain. It does not prove general C correctness, FFI safety, or distributed worker durability. The demo deliberately separates the provable pure computation core from boundaries requiring separate operational evidence.
 
-## docs-template との対応
+## Relationship to docs-template
 
-- [docs-template Large](https://github.com/ysktl/docs-template/tree/main/large) の `requirements.md` で FR/NFR IDと受入条件を管理。既存テンプレートの表の先頭列、またはIDで始まる見出しを読み取る。
-- `architecture.md` の宣言、`docs/rules/` のルール、`traceability.md` の証跡を別管理。実装詳細は `docs/specs/`、設計判断は `docs/adr/` に置く。
-- 添付アイデア書の通り、`formal/` を独立したLakeプロジェクトとし、Stable IDからLean定理・C関数・Scala入口へつなぐ。CLIが現時点で検証するのは参照先の**ファイルの実在**まで。一般のシンボル照会は未実装で、デモの定理2件だけ別監査する。
-- `example/` は取り込み可能な最小例であり、Largeテンプレート一式を置き換えるものではない。
+- Manage FR/NFR IDs and acceptance criteria in `requirements.md` from [docs-template Large](https://github.com/ysktl/docs-template/tree/main/large). The tool reads the first column of existing template tables or headings beginning with an ID.
+- Manage declarations in `architecture.md`, rules in `docs/rules/`, and evidence in `traceability.md` separately. Put implementation details in `docs/specs/` and design decisions in `docs/adr/`.
+- As in the original idea document, make `formal/` an independent Lake project and connect stable IDs to Lean theorems, C functions, and Scala entry points. The CLI currently checks only that referenced **files exist**. General symbol lookup is not implemented; only the demo's two theorems receive a separate audit.
+- `example/` is a minimal example ready to adopt; it does not replace the full Large template.
 
-[設計と本番化の計画](docs/architecture.md) · [入力契約と診断](docs/specs/contract-v1.md) · [配備スナップショット](docs/specs/runtime-snapshot-v1.md) · [障害履歴](docs/specs/failure-histories-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
+[Design and production roadmap](docs/architecture.md) · [Input contract and diagnostics](docs/specs/contract-v1.md) · [Deployment snapshots](docs/specs/runtime-snapshot-v1.md) · [Failure histories](docs/specs/failure-histories-v1.md) · [ADR](docs/adr/ADR_0001_separate-evidence.md)
 
-## 非目標と導入上の注意
+## Non-goals and adoption notes
 
-- 漏れのない意味理解や、Markdownからの自動コード生成を保証しない。設計リントは、**構造化して宣言済みの事実**と組み込みルールに限定する。検出範囲外は未評価。
-- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。変更影響の候補は計算できるが、これに基づく検査の省略、担当者への通知、強制レビュー、SARIFは未実装。
-- `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
-- [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。
+- The tool does not guarantee complete semantic understanding or automatic code generation from Markdown. Design linting is limited to **structured, declared facts** and built-in rules; anything outside that scope is unevaluated.
+- Running deployments are handled only through snapshots normalized from read-only exports (one Cloudflare Workers + Queues adapter, comparing delivery mode only). Change-impact candidates can be calculated, but skipping checks based on them, notifying owners, enforcing reviews, and SARIF are not implemented.
+- `scripts/verify_demo.py` is specific to the bundled example. Do not execute Lean macros, build configuration, C, or Scala from untrusted repositories. In large-project PR CI, separate design linting from builds.
+- [Unlicense](LICENSE). This preview can be started as a separate repository; it does not modify the existing docs-template.
 
-### CI と証跡の定期検査
+### CI and periodic evidence checks
 
-PR と main への push で全単体テスト・設計リントとデモを別ジョブで実行する。デモは `python3 scripts/verify_demo.py --incremental` で Lean ツールチェーン、Lake のビルド結果と Coursier の依存キャッシュを利用する。公理監査・受入例・289 組の比較は毎回行う。ローカルでクリーンビルドする場合はオプションを外す。
+On PRs and pushes to main, CI runs all unit tests and design linting, and runs the demo in a separate job. The demo uses `python3 scripts/verify_demo.py --incremental` to reuse the Lean toolchain, Lake build results, and Coursier dependency cache. The axiom audit, acceptance examples, and 289 comparisons run every time. Omit the option for a local clean build.
 
-Actions の変更時は `gh actions-lock` でロックファイルを更新し、`gh actions-lock --verify` で検証する。
+When Actions change, update the lockfile with `gh actions-lock` and verify it with `gh actions-lock --verify`.
 
-Runtime evidence は毎日 09:17 JST、手動実行時、PR で [manifest](example/runtime/refresh.json) にある保存済み証跡を現在時刻で評価する。各対象の状態と再取得理由はジョブ概要、詳細は成果物 `runtime-refresh` の `refresh.json` に残る。サンプルには既知の配送不一致があるため、不一致・未評価も報告対象とし、入力不正や実行エラーはジョブを失敗させる。実環境への接続や障害注入は行わない。
+Runtime evidence in the [manifest](example/runtime/refresh.json) is evaluated against the current time daily at 09:17 JST, on manual runs, and on PRs. Each target's status and reasons for reacquisition appear in the job summary; details are saved in `refresh.json` in the `runtime-refresh` artifact. The sample has a known delivery mismatch, so mismatches and unevaluated results are reported, while invalid input or execution errors fail the job. This does not connect to a live environment or inject faults.
