@@ -80,6 +80,28 @@ class RuntimeCompareTests(unittest.TestCase):
         self.assertEqual(first["status"], "invalid")
         self.assertEqual(second["status"], "unverified")
 
+    def test_batch_clock_only_expires_shorter_lived_environment(self):
+        target = json.loads((self.root / TARGET).read_text())
+        prod = {**target, "environment": "prod", "max_age_seconds": 3600}
+        snapshot = json.loads((FIXTURES / "snapshot-once.json").read_text())
+        runtime = self.root / "runtime"
+        (runtime / "prod.json").write_text(json.dumps(prod))
+        (runtime / "prod-snapshot.json").write_text(json.dumps({
+            **snapshot, "environment": "prod", "observed_at": "2026-12-21T03:00:00Z",
+        }))
+        manifest = json.loads((runtime / "refresh.json").read_text())
+        manifest["targets"].append({"target": "runtime/prod.json", "snapshot": "runtime/prod-snapshot.json"})
+        (runtime / "batch.json").write_text(json.dumps(manifest))
+        for now, expected in [("2026-12-21T03:30:00Z", "match"), ("2026-12-21T04:30:00Z", "unverified")]:
+            with self.subTest(now=now):
+                code, out, err = run(["refresh-runtime", str(self.root), "--manifest",
+                                      "runtime/batch.json", "--now", now])
+                self.assertEqual(code, 1, err)
+                staging, prod_result = json.loads(out)["targets"]
+                self.assertEqual((staging["status"], staging["refresh"]), ("mismatch", []))
+                self.assertEqual(prod_result["status"], expected)
+                self.assertEqual(bool(prod_result["refresh"]), expected == "unverified")
+
     def test_all_three_agree_matches_only_observed_scope(self):
         code, report, _ = self.compare("snapshot-once.json")
         self.assertEqual((code, report["status"]), (0, "match"))

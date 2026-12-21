@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "targets": [
+    {
+      "target": "runtime/cloudflare-staging.json",
+      "snapshot": "runtime/evidence/cloudflare-staging-d1-snapshot.json",
+      "fault_evidence": "histories/evidence/fault-injection-cloudflare-staging.json"
+    }
+  ]
+}
