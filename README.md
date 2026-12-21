@@ -26,6 +26,14 @@ python3 -m specbridge example --config specbridge-drift.json --format json
 | 数値境界と要求 | Cの宣言上限またはモデルの上限が、要求範囲より狭い。 |
 | トレーサビリティ | 要求IDにルールがつながらない。リンク先のパスが存在しない場合は入力不正。 |
 
+### 変更したファイルから関連ルールを探す
+
+```sh
+python3 -m specbridge impact example native/reserve.c
+```
+
+在庫予約の `RULE-STOCK-001`、関連する `FR-001` と `FR-002`、参照元の種別が表示される。複数パスと `--format json` に対応。`--base 旧版のルート` で削除・改名を追跡し、`--dependencies deps.json --revision REV` で登録した間接依存もたどる。宣言にないパスは未評価（終了 3）。依存一覧は `deps` でコンパイラの依存ファイル（`cc -MD`）から生成でき、`--check` で登録漏れを検出する（終了 1）。[変更影響分析と残る課題](docs/specs/impact-v1.md)に判定範囲をまとめた。
+
 ### 配備の事実と照合する（v0.2 プレビュー）
 
 設計文書とLeanの前提を、配備から取得した事実と別々に比べる。設計リントとは別の結果として表示する。
@@ -40,6 +48,8 @@ python3 -m specbridge normalize-cloudflare tests/fixtures/runtime/cloudflare-exp
 ```
 
 終了値は 0 = 観測範囲で一致、1 = 不一致、2 = 入力不正、3 = 未評価（事実の欠落・期限切れ・環境やリビジョンの取り違え）。Markdownの設計値だけを配備に合わせても、Leanモデルの宣言に単回配送が残れば不一致のまま。両方を書き換えても「再配信時に効果1回」は未評価として残る。詳細は [Runtime snapshot v1](docs/specs/runtime-snapshot-v1.md)。検証環境（Cloudflare Workers + Queues、`staging`）の読み取り専用エクスポート1件でも確認済み。証跡は [example/runtime/evidence/](example/runtime/evidence/) にあり、記録時刻を `--now` に渡すと再現できる。`--fault-evidence` に同じ配備リビジョンで取った障害注入の証跡を渡すと、「再配信時に効果1回」をその証跡で判定する（検証環境では範囲内で一致）。
+
+`compare-runtime --refresh-plan` で未評価項目に必要な証跡を表示する。障害注入の終了時刻にも配備先の有効期間を適用する。
 
 ### 障害履歴を探索する（v0.3 プレビュー）
 
@@ -83,6 +93,6 @@ python3 scripts/verify_demo.py --lean-c-only
 ## 非目標と導入上の注意
 
 - 漏れのない意味理解や、Markdownからの自動コード生成を保証しない。設計リントは、**構造化して宣言済みの事実**と組み込みルールに限定する。検出範囲外は未評価。
-- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。依存グラフ、変更影響の増分検査、強制レビュー、SARIFは本番化計画であり未実装。
+- 実行中のデプロイメントは、読み取り専用エクスポートを正規化したスナップショット経由でのみ扱う（アダプタはCloudflare Workers + Queuesの1方式、比較項目は配送方式のみ）。C 以外の依存一覧の自動生成、変更影響に基づく増分検査、強制レビュー、SARIFは本番化計画であり未実装。
 - `scripts/verify_demo.py` はこの同梱サンプル専用。信頼していないリポジトリのLeanマクロ、ビルド設定、C、Scalaは実行しない。大型プロジェクトのPR CIでは設計リントとビルドを分ける。
 - [Unlicense](LICENSE)。このプレビューは別リポジトリとして始められる。既存の docs-template は変更しない。

@@ -101,3 +101,16 @@ JSON出力は `schema: 1`、`check: runtime_conformance`、`status`、`scope`、
 - consumerがなければ `delivery` は `unknown`。公式契約だけから配備実態を推定しない。
 - `acknowledgement`、`dedup`、`recovery` は常に `unknown`。設定の「再試行あり」を耐久性や冪等性の証明として扱わない。
 - 最新の配備が1バージョン100%でなければ入力不正。
+
+## 証跡の再取得判断
+
+`compare-runtime` は配備先の `max_age_seconds` をスナップショットの observed_at と障害注入の finished_at に個別に適用する。上限と同じ経過時間は有効。新しいスナップショットを取得しても古い障害注入の有効期間は延びない。
+
+```sh
+python3 -m specbridge compare-runtime example --target runtime/cloudflare-staging.json \
+  --snapshot example/runtime/evidence/cloudflare-staging-d1-snapshot.json \
+  --fault-evidence example/histories/evidence/fault-injection-cloudflare-staging.json \
+  --now 2026-12-22T00:08:13Z --refresh-plan --format json
+```
+
+この例では障害注入だけが1秒超過する。JSON の refresh に check、acquire、reasons を返す。配送方式の不一致は独立に残るため終了 1。スナップショットが対象外・期限切れ・観測不足なら先に snapshot を再取得し、比較を再実行する。再配信時の効果が未評価なら fault_injection が必要になる。再取得対象がなければ空配列。コマンド自体は外部アクセスや障害注入を行わない。
