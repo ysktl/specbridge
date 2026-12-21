@@ -1,0 +1,1098 @@
+{
+  "schema": 1,
+  "check": "fault_injection",
+  "status": "violations",
+  "rule": "RULE-STOCK-001",
+  "environment": "staging",
+  "implementation": {
+    "path": "tests/fixtures/service/cloudflare/reserve_worker_separate.js",
+    "sha256": "378996e1463cd4bbd0953bf7724842d6ff15e96735fcf6977dab67794d763dce",
+    "fault_points": [
+      "received",
+      "after_stock_commit",
+      "after_commit"
+    ]
+  },
+  "deployment": {
+    "script_name": "specbridge-stock-reserve-staging",
+    "id": "938440d8-dd79-4d41-b032-64288bf758dc",
+    "created_on": "2026-12-21T00:05:12.070938Z",
+    "versions": [
+      {
+        "version_id": "249be48d-b967-4156-91e3-c5b0cf1cfb69",
+        "percentage": 100
+      }
+    ]
+  },
+  "queue": {
+    "queue_name": "specbridge-stock-reservations-staging",
+    "delivery": "at_least_once (Cloudflare Queues)"
+  },
+  "database": "specbridge-stock-staging",
+  "bounds": {
+    "file": "histories/stock.json",
+    "initial_stock": [
+      1,
+      2
+    ],
+    "messages": [
+      {
+        "id": "A",
+        "quantity": 1
+      },
+      {
+        "id": "B",
+        "quantity": 1
+      }
+    ],
+    "max_faults": 2
+  },
+  "session": "s20261221T000512",
+  "started_at": "2026-12-21T00:05:12Z",
+  "finished_at": "2026-12-21T00:06:46Z",
+  "runs": 68,
+  "outcomes": {
+    "ok": 46,
+    "violation": 22,
+    "incomplete": 0
+  },
+  "violations": [
+    {
+      "id": "at_most_one_effect",
+      "run": "s20261221T000512-017",
+      "reason": "ACK済みで受理した合計 0 に対し在庫は 1 減った（初期 1 → 0）。応答されなかった試行の効果が残り、再配信で同じ業務IDがもう一度適用された。",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "deliveries": [
+        {
+          "delivery": 1,
+          "message": "A",
+          "attempt": 1,
+          "fault": "after_stock_commit"
+        },
+        {
+          "delivery": 2,
+          "message": "B",
+          "attempt": 1,
+          "outcome": "rejected",
+          "duplicate": false
+        },
+        {
+          "delivery": 3,
+          "message": "A",
+          "attempt": 2,
+          "outcome": "rejected",
+          "duplicate": false
+        }
+      ],
+      "final_state": {
+        "stock": 0,
+        "reservations": {
+          "B": "rejected",
+          "A": "rejected"
+        }
+      }
+    }
+  ],
+  "incomplete": [],
+  "results": [
+    {
+      "run": "s20261221T000512-000",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 2,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-001",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-002",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-003",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-004",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "received",
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-005",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "received",
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-006",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "received",
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-007",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit",
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-008",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit",
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-009",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit",
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-010",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit",
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-011",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit",
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "B": [
+          "after_stock_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-012",
+      "initial_stock": 1,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit",
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "B": [
+          "after_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-013",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-014",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-015",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-016",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-017",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-018",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-019",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-020",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-021",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-022",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-023",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-024",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-025",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received",
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-026",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received",
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-027",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "received",
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-028",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit",
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-029",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit",
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-030",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_stock_commit",
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-031",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit",
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-032",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit",
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "A": [
+          "after_stock_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-033",
+      "initial_stock": 1,
+      "plan": {
+        "A": [
+          "after_commit",
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "A": [
+          "after_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-034",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 2,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-035",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-036",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-037",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-038",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "received",
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-039",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "received",
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-040",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "received",
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-041",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit",
+          "received"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-042",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit",
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-043",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_stock_commit",
+          "after_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-044",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit",
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-045",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit",
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "B": [
+          "after_stock_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-046",
+      "initial_stock": 2,
+      "plan": {
+        "A": [],
+        "B": [
+          "after_commit",
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "B": [
+          "after_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-047",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-048",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-049",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-050",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received"
+        ],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-051",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-052",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-053",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-054",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit"
+        ],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-055",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-056",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": [
+          "received"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-057",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": [
+          "after_stock_commit"
+        ]
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-058",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit"
+        ],
+        "B": [
+          "after_commit"
+        ]
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-059",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received",
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-060",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received",
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-061",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "received",
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-062",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit",
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-063",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit",
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-064",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_stock_commit",
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "violation",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-065",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit",
+          "received"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 4,
+      "final_stock": 0
+    },
+    {
+      "run": "s20261221T000512-066",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit",
+          "after_stock_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "A": [
+          "after_stock_commit"
+        ]
+      }
+    },
+    {
+      "run": "s20261221T000512-067",
+      "initial_stock": 2,
+      "plan": {
+        "A": [
+          "after_commit",
+          "after_commit"
+        ],
+        "B": []
+      },
+      "outcome": "ok",
+      "deliveries": 3,
+      "final_stock": 0,
+      "unfired": {
+        "A": [
+          "after_commit"
+        ]
+      }
+    }
+  ],
+  "limits": "検証環境のCloudflare Queues（実キュー）とD1に対する有限範囲の障害注入。障害はメッセージを未ACKのまま戻すこと（retry）で起こし、isolateの強制終了やD1・キュー自体の障害は含まない。ACK済みの結果はワーカーがACK直後に書く記録から読む。本番の配備ではない。"
+}

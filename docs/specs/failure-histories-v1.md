@@ -69,9 +69,27 @@ python3 scripts/inject_faults.py --worker tests/fixtures/service/reserve_worker_
 - `dedup: separate` に相当する変異体（記録を別トランザクションで書く）では、在庫減算直後のクラッシュから効果の残留を検出する。ハーネスが既知の誤りを見逃さないことの確認に使う。
 - 結果は実装ファイルのSHA-256付きで [example/histories/evidence/](../../example/histories/evidence/) に置く。ワーカーを変更するとテストが失敗し、再実行と証跡の更新を求める。
 
+## 障害注入（検証環境）
+
+`scripts/inject_faults_cloudflare.py` は同じ範囲の障害を、検証環境の実キュー（Cloudflare Queues `specbridge-stock-reservations-staging`）とD1データベース `specbridge-stock-staging` に流す。対象は検証用の consumer Worker `specbridge-stock-reserve-staging` だけで、実行のたびに指定したワーカーをこのWorkerに配備し直す。
+
+```sh
+CLOUDFLARE_API_TOKEN=... python3 scripts/inject_faults_cloudflare.py --out evidence.json            # 終了 0（68通り、約2分）
+CLOUDFLARE_API_TOKEN=... python3 scripts/inject_faults_cloudflare.py \
+    --worker tests/fixtures/service/cloudflare/reserve_worker_separate.js --out mutant.json         # 終了 1
+```
+
+- 参照ワーカー [example/service/cloudflare/reserve_worker.js](../../example/service/cloudflare/reserve_worker.js) は、重複記録の挿入と条件付き減算を1つのD1 `batch()`（1つのSQLiteトランザクション）で行い、コミット後にACKする。
+- 障害計画は「各メッセージの何回目の配信でどの障害点を起こすか」を割り当てたもの。障害の合計は `max_faults` 以下で、2メッセージ・障害2回以下なら初期在庫ごとに34通りになる。障害を起こした配信は `retry()` で未ACKのまま返し、再配信は実キュー自身が行う。`before_commit` はバッチ末尾の失敗する文でD1にロールバックさせ、`after_commit` はコミット後にACKしない（ACK消失と同じ扱い）。
+- 実行ごとに別の在庫行を使うので、全実行のメッセージを一度に送る。配信の順序や並行性はキューに任せる。直列だけを扱う模擬キューと違い、同じ実行の2件が並行に処理されることもある。
+- ワーカーは観測用に、配信（実際に発火した障害を含む）とACK済みの結果を予約のトランザクションとは別に記録する。判定規則は模擬キュー版と同じ `judge` を使う。計画した障害がその経路で到達しない点にあった場合（変異体で重複を先に返す場合など）は `unfired` と記録し、短い計画と同じ実行として扱う。計画にない障害が起きた場合や、タイムアウトまでにACKされないメッセージがあった場合は `incomplete`（終了 3）とし、合格には数えない。
+- 証跡は配備のバージョンID、ワーカーのSHA-256、実行ごとの結果を含めて [example/histories/evidence/](../../example/histories/evidence/) に置く。トークン、アカウントID、データベースIDは書かない。トークンには Workers Scripts Edit、Queues Edit、D1 Edit が要る。
+
 ## 限界
 
-- 探索するのは宣言値のモデルで、実装・配備ではない。障害注入は同梱の参照ワーカーと模擬キューに対するもので、配備したワーカーや実キューの証跡ではない。配備は [Runtime snapshot v1](runtime-snapshot-v1.md) で別に扱い、`effect_once_under_redelivery` は引き続き未評価になる。
-- 障害注入は直列配信のみ。並行配信の競合はモデル探索だけで扱う。
+- 探索するのは宣言値のモデルで、実装・配備ではない。模擬キューでの障害注入は同梱の参照ワーカーに対するもの。検証環境での障害注入は実キューとD1に対するものだが、検証環境の1つの配備バージョンでの有限範囲の観測で、本番の証跡ではない。
+- `compare-runtime` はこの証跡を読まない。配備スナップショットの照合では、`effect_once_under_redelivery` は引き続き未評価になる。
+- 検証環境での障害は「未ACKで返す」ことで起こす。isolateの強制終了、D1やキュー自体の障害、キュー側の自発的な再配信の強制は含まない。ACK済みの結果はワーカーがACK直後に書く記録から読む。
+- 模擬キューでの障害注入は直列配信のみ。検証環境では並行処理が起こりうるが、競合の組み合わせを網羅したわけではない。
 - 範囲外（メッセージ4件以上、障害4回以上、ワーカー3台以上）は未評価。
 - ネットワーク分断、ストレージ自体の故障、時計、producer側の重複送信はモデルにない。
