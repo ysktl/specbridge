@@ -1,6 +1,7 @@
 """Compare design, model and observed deployment facts for one rule (runtime snapshot v1)."""
 from datetime import datetime, timedelta, timezone
 import json
+from math import comb
 from pathlib import Path
 import re
 
@@ -185,10 +186,90 @@ def fault_problems(evidence, rule, snapshot, bounds, now):
     return problems
 
 
+def fault_coverage_problem(evidence, bounds):
+    """Check the report's internal completeness, not the authenticity of its observations."""
+    if bounds is None:
+        return "fault coverage: no validated bounds"
+    implementation = evidence.get("implementation")
+    points = implementation.get("fault_points") if isinstance(implementation, dict) else None
+    if (not isinstance(points, list) or not points
+            or any(not isinstance(p, str) or not p.strip() for p in points)
+            or len(set(points)) != len(points)):
+        return "fault coverage: expected unique non-empty fault points"
+    if not isinstance(implementation.get("path"), str) or not implementation["path"] \
+            or not isinstance(implementation.get("sha256"), str) \
+            or not re.fullmatch(r"[0-9a-f]{64}", implementation["sha256"]):
+        return "fault coverage: missing implementation fingerprint"
+
+    stocks = set(bounds["initial_stock"])
+    ids = [m["id"] for m in bounds["messages"]]
+    max_faults = bounds["max_faults"]
+    # For k faults, distribute their lengths across the messages (weak
+    # compositions), then choose one fault point for each of the k positions.
+    # Count the domain without materializing the Cartesian product.
+    expected = len(stocks) * sum(comb(len(ids) + k - 1, k) * len(points) ** k
+                                 for k in range(max_faults + 1))
+    results = evidence.get("results")
+    if (type(evidence.get("runs")) is not int or evidence["runs"] != expected
+            or not isinstance(results, list) or len(results) != expected):
+        return f"fault coverage: expected {expected} distinct runs and results"
+    counts = dict.fromkeys(("ok", "violation", "incomplete"), 0)
+    seen = set()
+    by_run = {}
+    allowed = set(points)
+    for result in results:
+        if not isinstance(result, dict):
+            return "fault coverage: invalid result"
+        run, stock, plan, outcome = (result.get(k) for k in ("run", "initial_stock", "plan", "outcome"))
+        if (not isinstance(run, str) or not run or run in by_run
+                or type(stock) is not int or stock not in stocks
+                or not isinstance(plan, dict) or set(plan) != set(ids)
+                or not isinstance(outcome, str) or outcome not in counts):
+            return "fault coverage: invalid or duplicate run"
+        if any(not isinstance(seq, list)
+               or any(not isinstance(p, str) or p not in allowed for p in seq)
+               for seq in plan.values()) or sum(map(len, plan.values())) > max_faults:
+            return "fault coverage: result has an out-of-bounds fault plan"
+        key = (stock, tuple(tuple(plan[m]) for m in ids))
+        if key in seen:
+            return "fault coverage: duplicate fault plan"
+        seen.add(key)
+        by_run[run] = result
+        counts[outcome] += 1
+    if counts != evidence["outcomes"]:
+        return "fault coverage: outcome counts disagree with results"
+    status = ("violations" if counts["violation"] else "incomplete" if counts["incomplete"]
+              else "no_violation_within_bounds")
+    if evidence["status"] != status:
+        return "fault coverage: status disagrees with results"
+
+    # Violations retain one witness per invariant, while incomplete runs
+    # retain one summary per run. Bind both to the reported result and plan.
+    incomplete = evidence.get("incomplete")
+    if not isinstance(incomplete, list):
+        return "fault coverage: missing incomplete summaries"
+    for kind, summaries in (("violation", evidence["violations"]), ("incomplete", incomplete)):
+        keys = set()
+        for summary in summaries:
+            if not isinstance(summary, dict) or not isinstance(summary.get("run"), str):
+                return "fault coverage: invalid outcome summary"
+            result = by_run.get(summary["run"])
+            key = summary.get("id") if kind == "violation" else summary["run"]
+            if (not isinstance(key, str) or not key or key in keys
+                    or result is None or result["outcome"] != kind
+                    or summary.get("initial_stock") != result["initial_stock"]
+                    or summary.get("plan") != result["plan"]):
+                return "fault coverage: outcome summary disagrees with results"
+            keys.add(key)
+        if kind == "incomplete" and len(keys) != counts[kind]:
+            return "fault coverage: missing incomplete summary"
+        if kind == "violation" and bool(keys) != bool(counts[kind]):
+            return "fault coverage: missing violation witness"
+    return None
+
+
 def judge_effect(item, rule, snapshot, evidence, bounds, now, max_age):
     """Replace the unverified effect_once_under_redelivery item using fault-injection evidence."""
-    source = {"path": evidence["implementation"]["path"], "sha256": evidence["implementation"]["sha256"]} \
-        if isinstance(evidence.get("implementation"), dict) else None
     problems = fault_problems(evidence, rule, snapshot, bounds, now)
     if not problems:
         age = now - parse_time(evidence["finished_at"], "fault evidence.finished_at")
@@ -196,6 +277,10 @@ def judge_effect(item, rule, snapshot, evidence, bounds, now, max_age):
             problems.append(f"stale: fault injection finished {int(age.total_seconds())}s ago, policy allows {max_age}s")
     if problems:
         return {**item, "fault_evidence_problems": problems}
+    coverage = fault_coverage_problem(evidence, bounds)
+    if coverage:
+        return {**item, "fault_evidence_problems": [coverage]}
+    source = {k: evidence["implementation"][k] for k in ("path", "sha256")}
     scope = {"implementation": source, "deployed_revision": snapshot["deployed_revision"],
              "session": evidence.get("session"), "finished_at": evidence["finished_at"],
              "bounds": evidence["bounds"], "runs": evidence.get("runs"), "outcomes": evidence["outcomes"]}
