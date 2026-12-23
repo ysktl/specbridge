@@ -335,6 +335,40 @@ class FaultEvidenceTests(unittest.TestCase):
                 _, item, _ = self.effect(self.snapshot(), self.evidence(**changes))
                 self.assertEqual(item["status"], "unverified")
 
+    def test_no_match_without_complete_unique_fault_plan_coverage(self):
+        evidence = json.loads((self.HISTORIES / "fault-injection-cloudflare-staging.json").read_text())
+        results = evidence["results"]
+        outcomes = evidence["outcomes"]
+        points = evidence["implementation"]["fault_points"]
+        cases = {
+            "zero executions": {"runs": 0, "results": [],
+                                "outcomes": {"ok": 0, "violation": 0, "incomplete": 0}},
+            "missing result list": {"results": None},
+            "partial results": {"runs": len(results) - 1, "results": results[:-1],
+                                "outcomes": {**outcomes, "ok": outcomes["ok"] - 1}},
+            "duplicate plan": {"results": [*results[:-1], {**results[0], "run": results[-1]["run"]}]},
+            "duplicate run id": {"results": [*results[:-1], {**results[-1], "run": results[0]["run"]}]},
+            "invalid point": {"results": [{**results[0], "plan": {"A": ["unknown"], "B": []}}, *results[1:]]},
+            "over fault budget": {"results": [{**results[0], "plan": {"A": [points[0]] * 3, "B": []}},
+                                              *results[1:]]},
+            "missing fault points": {"implementation": {**evidence["implementation"], "fault_points": []}},
+            "duplicate fault points": {"implementation": {**evidence["implementation"],
+                                                          "fault_points": [*points, points[0]]}},
+            "wrong outcomes": {"outcomes": {**outcomes, "ok": 0}},
+            "missing violation witness": {"results": [{**results[0], "outcome": "violation"}, *results[1:]],
+                                          "outcomes": {**outcomes, "ok": outcomes["ok"] - 1, "violation": 1}},
+            "missing incomplete summary": {"incomplete": None},
+        }
+        for label, changes in cases.items():
+            with self.subTest(label):
+                code, item, err = self.effect(self.snapshot(), self.evidence(**changes))
+                self.assertEqual((code, item["status"]), (1, "unverified"), err)
+                self.assertIn("fault coverage", item["fault_evidence_problems"][0])
+
+        # Report ordering is irrelevant, provided the exact domain is covered.
+        code, item, err = self.effect(self.snapshot(), self.evidence(results=list(reversed(results))))
+        self.assertEqual((code, item["status"]), (1, "match"), err)
+
     def test_stale_snapshot_ignores_fault_evidence(self):
         code, out, _ = run(["compare-runtime", str(EXAMPLE), "--target", "runtime/cloudflare-staging.json",
                             "--snapshot", str(self.snapshot(observed_at="2026-12-01T00:00:00Z")),
