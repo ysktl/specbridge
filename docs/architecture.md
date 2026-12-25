@@ -70,6 +70,10 @@ docs/requirements.md + docs/rules/           docs/architecture.md（目標）
 
 - [ADR 0002](adr/ADR_0002_scala-boundary-evidence.md) と [Scala 実装境界・運用証跡計画](specs/scala-boundary-plan.md)。`example/scala` を純粋な `contract` と Kyo の `adapter` に分け、厳密な復号・失敗型・期限と出力上限付きの子プロセス・sbt/Zinc の跨モジュール依存を実装済み（S1・S2の一部）。構造化レポートと scope manifest、性能計測、配備は未着手。各段階は [検証計画](specs/scala-boundary-verification.md) で確認する。
 
+### 5. G1〜G4 を横断する主張移送と信頼境界（提案）
+
+- [ADR 0003](adr/ADR_0003_claim-transfer-and-trust-boundary.md) と [信頼境界・主張移送計画](specs/claim-transfer-plan.md)。要求から定理の実命題、実行入口・成果物、独立期待値・有限観測までを主張単位で結び付け、信頼する前提と未評価の範囲を分離する。P2/P4 と既存 P1/P3 に追加する設計であり、第5の総合ゲートは設けない。まず [独立検算の検証計画](specs/claim-transfer-verification.md) に従い、証明が通っても隠れ得る命題弱化、別の定義の実行、独立オラクルとの差、ハーネス不備を検査する。今回の提案では未実装。
+
 ## 一次資料
 
 - [docs-template: Large documentation / traceability](https://github.com/ysktl/docs-template/blob/main/large/traceability.md)
