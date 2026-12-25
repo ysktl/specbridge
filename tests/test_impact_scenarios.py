@@ -17,7 +17,7 @@ class ImpactScenarios(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "current"
-        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp", "target"))
         rule = self.root / "docs/rules/stock.md"
         other = rule.read_text().replace("RULE-STOCK-001", "RULE-ORDERS-001").replace(
             '"context": "stock"', '"context": "orders"').replace("native/reserve.c", "native/orders.c")
@@ -96,6 +96,26 @@ class ImpactScenarios(unittest.TestCase):
                                    "--check", "deps.json", "--format", "json")
         self.assertEqual(code, 1)
         self.assertEqual(report["missing"], [{"source": "native/orders.c", "dependency": "native/shared.h"}])
+
+    def test_sbt_cross_module_edges_reach_the_rule(self):
+        # The shape `sbt specbridgeDeps` writes for the contract/adapter build.
+        adapter = "scala/adapter/src/main/scala/Check.scala"
+        grid, report_src = "scala/contract/src/main/scala/Grid.scala", "scala/contract/src/main/scala/Report.scala"
+        (self.root / "scala.d").write_text(
+            f"scala-classes: {adapter} {grid} {report_src}\n"
+            f"scala-classes: {grid} {report_src}\n"
+            f"scala-classes: {report_src}\n")
+        code, graph = self.invoke("deps", str(self.root), "scala.d", "--revision", "r1", "--format", "json")
+        self.assertEqual((code, graph["dependencies"][adapter]), (0, [grid, report_src]))
+        (self.root / "scala.json").write_text(json.dumps(graph))
+        code, found = self.invoke("impact", str(self.root), "--dependencies", "scala.json", "--revision", "r1",
+                                  "--format", "json", report_src)
+        self.assertEqual(code, 0)
+        self.assertEqual({a["rule"]: a["reasons"] for a in found["affected"]},
+                         {r: [{"file": report_src, "role": "indirect"}] for r in ("RULE-ORDERS-001", "RULE-STOCK-001")})
+        # Without the observed graph a contract-only change maps to no rule: run everything.
+        code, found = self.invoke("impact", str(self.root), "--format", "json", report_src)
+        self.assertEqual((code, found["affected"], found["unmapped"]), (3, [], [report_src]))
 
 
 if __name__ == "__main__":

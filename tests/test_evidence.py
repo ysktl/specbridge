@@ -15,7 +15,7 @@ class EvidenceTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "project"
         example = Path(__file__).resolve().parents[1] / "example"
-        shutil.copytree(example, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+        shutil.copytree(example, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp", "target"))
         self.entry = {
             "rule": "RULE-STOCK-001", "environment": "local", "check": "boundary",
             "owner": "stock-team", "source": "CI run 123", "version": "artifact-123",

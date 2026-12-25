@@ -32,7 +32,7 @@ class RuntimeCompareTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "example"
-        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp", "target"))
 
     def compare(self, snapshot, *extra, root=None):
         code, out, err = run(["compare-runtime", str(root or self.root), "--target", TARGET,
@@ -109,7 +109,7 @@ class RuntimeCompareTests(unittest.TestCase):
         self.assertIn("本番リリース許可ではない", report["limits"])
 
     def test_redelivery_is_mismatch_without_touching_proof_or_code(self):
-        tracked = [self.root / p for p in ("formal/SpecBridge/Reservation.lean", "native/reserve.c", "scala/Check.scala")]
+        tracked = [self.root / p for p in ("formal/SpecBridge/Reservation.lean", "native/reserve.c", "scala/adapter/src/main/scala/Check.scala")]
         before = [hashlib.sha256(p.read_bytes()).hexdigest() for p in tracked]
         self.assertEqual(run([str(self.root)])[0], 0, "design lint alone stays green")
         code, report, _ = self.compare("snapshot-redelivery.json")

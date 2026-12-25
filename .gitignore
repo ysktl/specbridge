@@ -4,3 +4,4 @@ __pycache__/
 .scala-build/
 .bsp/
 /example/formal/lake-manifest.json
+target/
