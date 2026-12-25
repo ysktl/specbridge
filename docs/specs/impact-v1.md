@@ -3,7 +3,7 @@
 配備比較と障害履歴探索には個別の実行手段がある。変更後にどのルールの証跡を取り直すべきかは人が探していた。そこで P2 の最初の実装では、既存の宣言からファイルとルールの対応を逆引きする。別の対応表を保守する必要はない。
 
 ```sh
-python3 -m specbridge impact example native/reserve.c scala/Check.scala --format json
+python3 -m specbridge impact example native/reserve.c scala/adapter/src/main/scala/Check.scala --format json
 ```
 
 プロジェクトルートに続けて、ルート相対の POSIX パスを1件以上渡す。対象の設定は --config で指定できる。Git の操作や検証の実行は行わない。
@@ -55,7 +55,7 @@ python3 -m specbridge deps example --lake formal --revision abc \
   formal/Oracle.lean formal/SpecBridge/Reservation.lean
 ```
 
-Scala デモでは `specbridgeDeps` タスクが sbt/Zinc のコンパイル分析から Make 形式の依存ファイルを出す。Zinc が同じコンパイル単位でメンバー参照として記録したソース間依存が対象。別の sbt サブプロジェクトや外部 JAR への依存は含まない。
+Scala デモでは `specbridgeDeps` タスクが sbt/Zinc のコンパイル分析から Make 形式の依存ファイルを出す。対象は `contract` と `adapter` の2サブプロジェクト。サブプロジェクト内の辺は Zinc の内部クラス依存から、サブプロジェクト間の辺は外部クラス依存（バイナリ名）を、そのクラスを生成した側の分析でソースに戻して得る。`aggregate` だけの関係、外部 JAR、このビルドに含まれないプロジェクトへの依存は辺にしない。
 
 ```sh
 (cd example/scala && sbt specbridgeDeps)

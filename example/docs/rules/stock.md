@@ -21,7 +21,7 @@
   "refs": {
     "lean": "formal/SpecBridge/Reservation.lean#SpecBridge.reserve_sound",
     "c": "native/reserve.c#reserve",
-    "scala": "scala/Check.scala#Check"
+    "scala": "scala/adapter/src/main/scala/Check.scala#Check"
   }
 }
 ```

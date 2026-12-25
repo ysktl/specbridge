@@ -17,7 +17,7 @@ class CheckerTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "example"
-        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp", "target"))
 
     def test_impact_shared_and_exclusive_dependencies(self):
         from specbridge.impact import impact
@@ -33,7 +33,7 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(report["affected"], [
             {"rule": "RULE-STOCK-001", "context": "stock", "requirements": ["FR-001", "FR-002"],
              "reasons": [{"role": "c", "file": "native/reserve.c"}]}])
-        for path in ("custom.json", "docs/requirements.md", "docs/architecture.md", "scala/Check.scala"):
+        for path in ("custom.json", "docs/requirements.md", "docs/architecture.md", "scala/adapter/src/main/scala/Check.scala"):
             self.assertEqual(len(impact(self.root, "custom.json", [path])["affected"]), 2)
 
     def test_impact_cli_keeps_known_results_with_unmapped_paths(self):

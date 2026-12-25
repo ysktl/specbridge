@@ -19,7 +19,7 @@ class FaultInjectionTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "example"
-        shutil.copytree(REPO / "example", self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+        shutil.copytree(REPO / "example", self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp", "target"))
         # One fault keeps the suite fast; scripts/inject_faults.py runs the full bounds file.
         p = self.root / BOUNDS
         p.write_text(json.dumps({**json.loads(p.read_text()), "initial_stock": [1], "max_faults": 1}))

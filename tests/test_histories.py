@@ -42,7 +42,7 @@ class HistoryTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "example"
-        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp"))
+        shutil.copytree(EXAMPLE, self.root, ignore=shutil.ignore_patterns(".lake", ".scala-build", ".bsp", "target"))
         self.rule = next(iter(load_project(self.root).rules.values())).obj
 
     def explore(self, *extra, config="specbridge.json"):

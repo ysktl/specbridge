@@ -1,6 +1,6 @@
 # Scala 実装境界と運用証跡の導入計画（P2 / P4）
 
-状態: 提案・実装前。対象基準: SpecBridge main `47d8b8e0b96932a24c3f47674d48dcaa59b87426`。既存の成功記録は [verification.md](verification.md) を参照。この文書は設計・検証計画で、提案中のビルドや異常注入を実行した結果ではない。
+状態: 採用（[ADR 0002](../adr/ADR_0002_scala-boundary-evidence.md)）。S1 と S2 の依存取得まで実装済み、S2 の scope manifest と S3 以降は未着手。提案時の基準: SpecBridge main `47d8b8e0b96932a24c3f47674d48dcaa59b87426`。実行結果は [verification.md](verification.md) と [検証計画](scala-boundary-verification.md) の「状態」列を参照。
 
 ## 1. 利用者と検証価値
 
@@ -36,40 +36,41 @@ Lean theorem + oracle          C pure implementation
   normalized report -> existing Python verifier / evidence registry (separate)
 ```
 
-名称・配置案（新設予定）:
+配置（実装済み）:
 
 ```text
 example/scala/
-  Check.scala                           # 現行の対照を維持
-  build.sbt / project/build.properties   # 現行 pinを維持
-  contract/src/main/scala/.../Protocol.scala
-  contract/src/main/scala/.../GridVerifier.scala
-  contract/src/test/scala/.../ProtocolSuite.scala
-  adapter/src/main/scala/.../NativePort.scala
-  adapter/src/main/scala/.../ProcessNative.scala
-  adapter/src/main/scala/.../CheckMain.scala
-  adapter/src/test/scala/.../AdapterSuite.scala
+  build.sbt / project/build.properties   # contract・adapter・集約用 root。pin は従来どおり
+  contract/project.scala                 # Scala CLI 用: Scala 版と MUnit（Test のみ）
+  contract/src/main/scala/Report.scala   # Outcome, Status, Finding, Report
+  contract/src/main/scala/Grid.scala     # プロトコル v1 の厳密な復号と照合
+  contract/src/test/scala/GridSuite.scala
+  adapter/project.scala                  # Scala CLI 用: Kyo と MUnit（Test のみ）
+  adapter/src/main/scala/Check.scala     # NativePort, ProcessNative, KyoApp の入口
+  adapter/src/test/scala/CheckSuite.scala
 ```
+
+ポートと実装が小さいうちは1ファイルにまとめる。分けるのは実装が増えてから。
 
 純粋側はプロトコルの構文・完全性・照合のみ。予約の減算ルールは Lean/C を正本とする。独立した期待値は規範文から別管理し、実装と同じ関数から生成しない。実装側は capability をポートとして引き受ける。テストでは固定の戻り値・失敗を渡す偽ポートと、隔離した実子プロセスの両方を使う。
 
-`contract` は production で Kyo や JSON ライブラリ・adapter の classpath を持たない。MUnit 等を選ぶ場合は Test のみ、実バージョン互換性を別途確認。コンパイルの禁止方向テストは、別の一時 fixture で contract から adapter/Kyo を import して失敗することを確認する（通常のビルドには混在させない）。JDK の I/O は標準クラスパスにあるため、ソース規約・否定テスト・レビューも必要。Scala CLI の現行デモを直ちに置換せず、新経路の同等性が確認できた時点で統合を判断する。二重運用を恒久化しない。
+`contract` は production で Kyo や JSON ライブラリ・adapter の classpath を持たない。MUnit 等を選ぶ場合は Test のみ、実バージョン互換性を別途確認。コンパイルの禁止方向テストは、`verify_demo.py` が一時ディレクトリの contract の写しに adapter と Kyo を import するプローブを置き、両方の import がそれぞれのエラーで失敗することを確認する（通常のビルドには混在させない）。JDK の I/O は標準クラスパスにあるため、ソース規約・否定テスト・レビューも必要。旧 `Check.scala` の検査は新経路がすべて含むため、旧経路は残さず置き換えた（ADR 0002「採用時の見直し」）。
 
 ## 4. 境界の契約
 
-### 4.1 値・失敗の分類（概念型、実装 API ではない）
+### 4.1 値・失敗の分類
 
 - `ReservationOutcome`: `Accepted(remaining)` または `Rejected`（業務契約の有効な結果）。
-- `BoundaryFailure`: `MalformedInput`（期待するテスト入力/オラクル契約が不正）、`TransportUnavailable`、`TimedOut`、`Cancelled`、`OutputLimitExceeded`、`NonZeroExit`、`MalformedResponse`、`IncompleteGrid`、`CleanupFailed`。外部 API は別途 typed port を検討し、例外は境界の既知の recoverable な失敗だけを変換する。致命的例外や interrupt を握りつぶさない。
-- `Comparison`: `Match`（必須検査全て・対象版一致）、`Mismatch`（正しく復号できた値が異なる、又は別に定義された義務への具体的な反例）、`Unverified`（実行不能、出力の欠落・不正等）、`Invalid`（入力契約が不正）。`Rejected` は `Mismatch` でも `Unverified` でもない。
+- 境界の失敗: 子プロセスについては `PortFailure` の `StartFailed`、`TimedOut`、`OutputLimitExceeded`、`NonZeroExit`、`CleanupFailed` を実装した。出力の不正（`MalformedResponse`、`IncompleteGrid` に当たるもの）は行ごとの理由付き `Finding` にし、オラクルの不正は `Invalid` にする。`TransportUnavailable` と `Cancelled` はネットワーク越しのポートや取消を導入するときに追加する。外部 API は別途 typed port を検討し、例外は境界の既知の recoverable な失敗だけを変換する。致命的例外や interrupt を握りつぶさない。
+- `Status`: `Match`（必須検査全て・対象版一致）、`Mismatch`（正しく復号できた値が異なる、又は別に定義された義務への具体的な反例）、`Unverified`（実行不能、出力の欠落・不正等）、`Invalid`（入力契約が不正）。`Rejected` は `Mismatch` でも `Unverified` でもない。
 
-既存の Python CLI の exit code は変更しない。新規 Scala 検証レポートの終端は概念上 match=0, mismatch=1, invalid=2, unverified=3 とする（既存の起動側を明示的に適合させてから公開）。子プロセスの終了コードとは別。結果を観測できないだけの場合は mismatch と断定しない。複数の所見がある場合は個別の証跡を全て残す。集約は invalid → mismatch → unverified → match の優先順で非成功を維持し、未評価項目の有無を別フィールドで残す。
+既存の Python CLI の exit code は変更しない。Scala 検証器 `Check` の終了コードは match=0, mismatch=1, invalid=2, unverified=3（実装済み。`verify_demo.py` は 0 と完了文の両方を要求する）。子プロセスの終了コードとは別。結果を観測できないだけの場合は mismatch と断定しない。複数の所見がある場合は個別の証跡を全て残す。集約は invalid → mismatch → unverified → match の優先順で非成功を維持し、未評価項目の有無を別フィールドで残す。
 
 ### 4.2 プロトコルと資源・再試行
 
 現行 C の行プロトコル（stock request remaining または reject）を v1 とする。全289組を既知の順序で1回ずつ要求。数字は10進非負の正規形、範囲を検査してから型にする。追加列、余計な行、重複キー、欠落、未知語、桁あふれ、負数や不正UTF-8を拒否。行末の扱いは既存 Lean/C 出力を基準に固定し、LF/CRLF の差は契約に明記する（プラットフォーム対応を実測するまでは Linux の既存形式）。有効な拒否行は業務拒否として扱う。0..16 を超える境界テストでは、この固定グリッドを広げたふりをせず、C の新たな明示入力ハーネスと Lean/独立した参照期待を別で設ける。
 
-現行 Check.scala は child の終了後に32 KiBを確認しているため、実行中のファイル増大を抑える上限ではない。将来の ProcessNative は stdout/stderr の同時消費、実行中の出力予算、期限、取消と確実な終了確認を持つ。超過時は終了・証跡破棄を行い、残存プロセスの確認ができなければ未評価とする。コマンド引数は配列、許可された実行ファイル、短命な作業領域、最小環境変数を使用し、シェルや任意の外部リポジトリ実行を認めない。子孫プロセスやOS制限は JVM API のみで完全な隔離とは主張せず、隔離実行環境を前提とする。
+旧 Check.scala は child の終了後に32 KiBを確認していたため、実行中のファイル増大を抑える上限ではなかった。`ProcessNative` は stdout を実行中に読み、32 KiB を超えた時点で子プロセスを止める。stderr は捨てる。期限と確実な終了確認を持つ。取消は未実装。超過時は終了・証跡破棄を行い、残存プロセスの確認ができなければ未評価とする。コマンド引数は配列、許可された実行ファイル、短命な作業領域、最小環境変数を使用し、シェルや任意の外部リポジトリ実行を認めない。子孫プロセスやOS制限は JVM API のみで完全な隔離とは主張せず、隔離実行環境を前提とする。
 
 既定は自動再試行なし。同じ純粋処理でもプロセスの副作用が不明なら無条件で再試行しない。将来、読み取り専用/冪等が確認できるポートに限り、試行上限・全体期限・待機・記録を追加する。P3 の永続化と ACK の契約は別の証拠として維持。
 
@@ -84,7 +85,8 @@ example/scala/
 最小 PoC は `contract` と `adapter` の2プロジェクト。sbt の `dependsOn` が classpath を決め、`aggregate` はタスクの起動に関わるだけである（[sbt 2公式](https://www.scala-sbt.org/2.x/docs/en/guide/multi-project-basics.html)）。実際に観測する抽出方法（sbt 2.1.2 の task/lookup）はスパイクで確認する。設定ファイルの文字列検査だけを観測として扱わない。
 
 - 既存 `specbridgeDeps` のプロジェクト内 Zinc 関係（導入版では変更なし）に加え、対象構成 Compile の実 classpath project edges、その project/source inventory、source root、生成コード、build definition、外部依存の解決版・digest を記録する。Test scope は分ける。未対応の構成（生成コード/外部ビルド等）は scope に明示。
-- 正確な跨モジュールのソース対応が得られない時は、依存側モジュールの対象ソース全てから依存先モジュールの対象ソース全てへの保守的な辺を既存 schema 1 ファイルグラフへ展開。依存先の変更を間接依存として検出する。個別の型参照より広くなるが、集約だけの辺は加えない。大規模化して辺数が予算を超えたら全件へ戻し、切り捨てない。
+- 同じビルド内の跨モジュールのソース対応は Zinc から得られる（実装済み）。下流の分析は上流のクラスを外部依存としてバイナリ名（例: `specbridge.contract.Grid$`）で記録する。上流の分析の `productClassName` を逆引きしてソースクラス名に戻し、`definesClass` でソースに対応づける。
+- 正確な跨モジュールのソース対応が得られない時（別ビルド、生成コード等）は、依存側モジュールの対象ソース全てから依存先モジュールの対象ソース全てへの保守的な辺を既存 schema 1 ファイルグラフへ展開。依存先の変更を間接依存として検出する。個別の型参照より広くなるが、集約だけの辺は加えない。大規模化して辺数が予算を超えたら全件へ戻し、切り捨てない。
 - 別の scope manifest（提案）で revision、対象プロジェクト/構成・期待ソースと観測済みソース、project edges、未対応/失敗を明示。登録済みグラフとの照合前に inventory を照合する。現行 `deps --check` は出力された辺だけを比較するため、ソースやタスクごとの欠落を「match」と誤解しない。
 - ビルド定義・ビルドプラグイン・解決依存・生成規則の変更、ソース inventory の不一致、依存解決不能は全件検査。外部 JAR はルート内ソース辺に偽装せず入力 fingerprint として扱う。マニフェストの新スキーマは別 PR で定義。比較対象と版を明示し、影響分析は advisory のままにする。
 
@@ -98,10 +100,10 @@ example/scala/
 
 | PR | 内容 | 完了条件 |
 |---|---|---|
-| S0 | 基準の CI、ビルド pin、現行検証ログ・依存観測の scope を保存。提案の採否と受入例を独立レビュー | [検証計画](scala-boundary-verification.md) V01 の基準取得。実行不能なら未検証 |
-| S1 | 2モジュールの最小スパイク、純粋プロトコル/結果型、偽ポート＋独立負例。現行 ScalaCLI/Lean/C は維持 | V02–V05。禁止依存の負例が失敗し、同じ289組が成功 |
-| S2 | sbt 横断依存の観測・scope 完全性および既存の deps / impact 接続（advisory） | V06–V08。共有変更を見逃さず、欠落で全件フォールバック |
-| S3 | process adapter、終了・取消・予算と構造化レポート、旧経路との対照 | V09–V12。必須負例検出、旧経路同等性、計測 |
+| S0 | 基準の CI、ビルド pin、現行検証ログ・依存観測の scope を保存。提案の採否と受入例を独立レビュー | 完了（PR #10 のレビューと採用）。V01 |
+| S1 | 2モジュール、純粋プロトコル/結果型、偽ポート＋独立負例。期限・出力上限付きの子プロセスも前倒しで実装。Lean/C は維持 | 完了。V02–V05、V09 の一部 |
+| S2 | sbt 横断依存の観測・scope 完全性および既存の deps / impact 接続（advisory） | 依存の取得と impact への接続は完了（V06）。scope manifest と V07–V08 は未着手 |
+| S3 | 取消、構造化レポート（JSON）と期待 ID manifest、計測 | V09 の残り、V10–V12 |
 | S4 | 対象を拡張する必要がある場合のみ変異ツール/配備PoC、採用可否再評価 | V13–V14。副作用のない検証、独立判断。不要なら延期 |
 
 実装開始時は各 PR に要求/検査ID、最小変更、独立した負例、CI 成果物、未確認点を含める。Freehand/Codex 等を使うなら対象コミット・手順・停止条件を固定して実装と別レビューを分離し、実行結果を生成者自身の説明だけで採用しない。継続失敗時は最大3回の修正後に止めて原因/最小再現を残す。既存の検証を弱める修正や本番への配備は別承認。

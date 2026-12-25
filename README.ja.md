@@ -78,7 +78,7 @@ python3 -m specbridge explore-histories example --bounds histories/stock.json --
 
 ### Lean → C → Scala/Kyo を縦断する
 
-Linuxでの実行を想定。Lean 4のバージョンは `example/formal/lean-toolchain`。C11コンパイラ、JDK 21、Scala CLIが必要。依存バージョンはScalaソースで固定。
+Linuxでの実行を想定。Lean 4のバージョンは `example/formal/lean-toolchain`。C11コンパイラ、JDK 21、Scala CLIが必要。依存バージョンは `example/scala/*/project.scala` と `example/scala/build.sbt` で固定。
 
 ```sh
 python3 scripts/verify_demo.py
@@ -91,7 +91,8 @@ python3 scripts/verify_demo.py --lean-c-only
 1. 独立したLakeプロジェクトで定理2件をビルド。指定定理の推移的公理を監査し `sorryAx` や独自公理を認めない。
 2. **Leanから生成していない受入例5件**を実行可能モデルと照合する。
 3. Leanをオラクルとして実行し、在庫・要求数それぞれ0〜16の全289組のC出力を比較する。
-4. Scala/Kyoが同じCバイナリを別プロセスで起動し、終了状態・件数・順序・各値をLeanと比較する。
+4. Scala の `contract` モジュール（プロトコルの復号と結果型。Kyo なし）を単独でテストし、そこから Kyo や adapter を import するとコンパイルできないことを確認する。
+5. Kyo の `adapter` が同じCバイナリを期限・出力上限付きの別プロセスで起動し、全行をLeanと比較する。使えない出力は未評価（終了 3）で、業務上の拒否や一致にはしない。
 
 これは有限領域での実行照合。一般のCの完全正当性、FFIの安全性、分散ワーカーの耐久性は証明していない。デモは意図的に、証明可能な純粋な計算コアと、別途運用証拠が必要な境界を分けている。
 

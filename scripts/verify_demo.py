@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = {"SpecBridge.reserve_sound", "SpecBridge.reserve_complete"}
 AXIOMS = {"propext", "Quot.sound"}
+BOUNDARY_ERRORS = ("Not found: kyo", "value adapter is not a member of specbridge")
 PROOF_LINE = re.compile(r"'(SpecBridge\.[A-Za-z_]+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
 
 
@@ -79,14 +80,33 @@ def main():
         if opts.lean_c_only:
             print("Scala/Kyo: NOT RUN (explicit --lean-c-only).")
             return
-        scala = temp / "Check.scala"
-        shutil.copyfile(ROOT / "example/scala/Check.scala", scala)
         cli = ["java", "-jar", str(opts.scala_cli_jar.resolve())] if opts.scala_cli_jar else ["scala-cli"]
-        out = run(cli + ["run", "--server=false", str(scala), "--", str(native), str(oracle)],
-                  cwd=temp, timeout=300)
-        if "Scala/Kyo adapter: 289 cases matched Lean." not in out:
-            raise RuntimeError(f"missing Scala/Kyo completion marker: {out}")
+        out = verify_scala(cli, temp, native, oracle)
         print(out.strip())
+
+
+def verify_scala(cli, temp, native, oracle):
+    """Run the contract alone, prove it cannot reach Kyo or the adapter, then run the adapter."""
+    scala = shutil.copytree(ROOT / "example/scala", temp / "scala",
+                            ignore=shutil.ignore_patterns("target", ".scala-build", ".bsp"))
+    run(cli + ["test", "--server=false", "contract"], cwd=scala, timeout=300)
+    probe = shutil.copytree(scala / "contract", temp / "probe/contract")
+    (probe / "src/main/scala/Probe.scala").write_text(
+        "package specbridge.contract\nimport kyo.IO\nimport specbridge.adapter.Check\n", encoding="utf-8")
+    # Each import must fail on its own: a Kyo dependency or adapter source added to the
+    # contract's classpath (e.g. a new using directive) removes one of these two errors.
+    proc = subprocess.run(cli + ["compile", "--server=false", "contract"], cwd=probe.parent,
+                          timeout=300, capture_output=True, text=True)
+    log = proc.stdout + proc.stderr
+    if proc.returncode == 0 or not all(e in log for e in BOUNDARY_ERRORS):
+        raise RuntimeError(f"contract boundary probe was not rejected as expected: {log}")
+    print("Scala contract: tested alone; importing Kyo or the adapter from it does not compile.", flush=True)
+    run(cli + ["test", "--server=false", "contract", "adapter"], cwd=scala, timeout=300)
+    out = run(cli + ["run", "--server=false", "contract", "adapter", "--", str(native), str(oracle)],
+              cwd=scala, timeout=300)
+    if "Scala/Kyo adapter: 289 cases matched Lean." not in out:
+        raise RuntimeError(f"missing Scala/Kyo completion marker: {out}")
+    return out
 
 
 if __name__ == "__main__":

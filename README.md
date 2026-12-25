@@ -78,7 +78,7 @@ Use `refresh-runtime ROOT --manifest PATH` to check evidence expiration across e
 
 ### Trace Lean → C → Scala/Kyo
 
-The demo targets Linux. The Lean 4 version is specified in `example/formal/lean-toolchain`. A C11 compiler, JDK 21, and Scala CLI are required. Dependency versions are pinned in the Scala source.
+The demo targets Linux. The Lean 4 version is specified in `example/formal/lean-toolchain`. A C11 compiler, JDK 21, and Scala CLI are required. Dependency versions are pinned in `example/scala/*/project.scala` and `example/scala/build.sbt`.
 
 ```sh
 python3 scripts/verify_demo.py
@@ -91,7 +91,8 @@ python3 scripts/verify_demo.py --lean-c-only
 1. Build two theorems in an independent Lake project. Audit their transitive axioms, rejecting `sorryAx` and custom axioms.
 2. Compare **five acceptance examples not generated from Lean** with the executable model.
 3. Run Lean as an oracle and compare C output for all 289 combinations of stock and request quantities from 0 to 16.
-4. Have Scala/Kyo launch the same C binary as a separate process and compare its exit status, count, order, and values with Lean.
+4. Test the Scala `contract` module (protocol decoder and typed results; no Kyo) on its own, and confirm that importing Kyo or the adapter from it does not compile.
+5. Have the Kyo `adapter` launch the same C binary as a separate process with a timeout and output budget, and compare every row with Lean. Unusable output is `unverified` (exit 3), never a rejection or a match.
 
 This is execution comparison over a finite domain. It does not prove general C correctness, FFI safety, or distributed worker durability. The demo deliberately separates the provable pure computation core from boundaries requiring separate operational evidence.
 
