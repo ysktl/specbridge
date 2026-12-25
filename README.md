@@ -94,6 +94,15 @@ python3 scripts/verify_demo.py --lean-c-only
 4. Test the Scala `contract` module (protocol decoder and typed results; no Kyo) on its own, and confirm that importing Kyo or the adapter from it does not compile.
 5. Have the Kyo `adapter` launch the same C binary as a separate process with a timeout and output budget, and compare every row with Lean. Unusable output is `unverified` (exit 3), never a rejection or a match.
 
+After step 1 the script also prints an advisory claim-transfer line ([ADR 0003](docs/adr/ADR_0003_claim-transfer-and-trust-boundary.md), T1). It does not change the script's exit code. The same report can be produced on its own:
+
+```sh
+(cd example/formal && lake build && lake exe claimaudit SpecBridge.Reservation Oracle) > /tmp/lean-observation.json
+python3 -m specbridge claims example --observation /tmp/lean-observation.json   # exit 3 until a reviewer approves
+```
+
+`claimaudit` prints what Lean actually elaborated: each statement, each definition body, transitive axioms, and which package constants a statement mentions or a driver reaches. `specbridge claims` compares that with `example/docs/claim-transfer.json`. A changed statement, model body, or requirement row means the claim must be reviewed again; an earlier approval is not carried over. A missing theorem, an axiom outside the allowlist, a theorem about another definition, or an oracle that does not call the model is a `mismatch`. Checks of the C/Scala entry points, input boundaries, and harness controls are reported as `unverified` until T2.
+
 This is execution comparison over a finite domain. It does not prove general C correctness, FFI safety, or distributed worker durability. The demo deliberately separates the provable pure computation core from boundaries requiring separate operational evidence.
 
 ## Relationship to docs-template

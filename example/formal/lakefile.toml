@@ -1,5 +1,5 @@
 name = "specbridge_example"
-defaultTargets = ["SpecBridge", "oracle"]
+defaultTargets = ["SpecBridge", "oracle", "claimaudit"]
 
 [[lean_lib]]
 name = "SpecBridge"
@@ -8,3 +8,8 @@ roots = ["SpecBridge.Reservation"]
 [[lean_exe]]
 name = "oracle"
 root = "Oracle"
+
+[[lean_exe]]
+name = "claimaudit"
+root = "ClaimAudit"
+supportInterpreter = true

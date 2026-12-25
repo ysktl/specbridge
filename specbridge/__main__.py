@@ -235,7 +235,36 @@ def evidence_cmd(argv):
     return 3 if report.get("status") == "stale" else 0
 
 
-COMMANDS = {"deps": deps_cmd, "impact": impact_cmd, "evidence": evidence_cmd,
+def claims_cmd(argv):
+    from . import claims
+    parser = argparse.ArgumentParser(
+        prog="specbridge claims",
+        description="Advisory claim-transfer report (ADR 0003 T1): declared claims against Lean's observed "
+                    "statements. Exit: 0 match, 1 mismatch, 2 invalid input, 3 unverified.")
+    parser.add_argument("root", type=Path, help="project root")
+    parser.add_argument("--observation", required=True, type=Path,
+                        help="output of `lake exe claimaudit MODULE...` (local file)")
+    parser.add_argument("--claims", default="docs/claim-transfer.json", help="root-relative claim sidecar")
+    parser.add_argument("--baseline", action="store_true",
+                        help="print the observed statements as new baselines for review (does not approve)")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+    try:
+        report = claims.evaluate(args.root.resolve(strict=True), args.claims, args.observation.resolve(strict=True))
+    except ERRORS as exc:
+        print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    if args.baseline:
+        print(json.dumps(claims.baselines(report), ensure_ascii=False, indent=2))
+        return 0
+    if args.format == "json":
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(claims.render_text(report))
+    return claims.EXIT[report["status"]]
+
+
+COMMANDS = {"deps": deps_cmd, "claims": claims_cmd, "impact": impact_cmd, "evidence": evidence_cmd,
             "compare-runtime": compare_runtime_cmd,
             "refresh-runtime": refresh_runtime_cmd, "normalize-cloudflare": normalize_cloudflare_cmd,
             "explore-histories": explore_histories_cmd}

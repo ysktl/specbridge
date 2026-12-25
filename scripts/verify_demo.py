@@ -10,6 +10,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from specbridge import claims  # noqa: E402
 POLICY = {"SpecBridge.reserve_sound", "SpecBridge.reserve_complete"}
 AXIOMS = {"propext", "Quot.sound"}
 BOUNDARY_ERRORS = ("Not found: kyo", "value adapter is not a member of specbridge")
@@ -66,6 +68,7 @@ def main():
         build_log = run(["lake", "build"], cwd=formal, timeout=180)
         audit(build_log)
         print("Lean: checked 2 named theorems and their transitive axiom allowlist.", flush=True)
+        report_claims(formal, temp)
         lean = run(["lake", "exe", "oracle"], cwd=formal)
         check_acceptance(lean)
         print("Lean model matches 5 independently specified acceptance examples.", flush=True)
@@ -83,6 +86,21 @@ def main():
         cli = ["java", "-jar", str(opts.scala_cli_jar.resolve())] if opts.scala_cli_jar else ["scala-cli"]
         out = verify_scala(cli, temp, native, oracle)
         print(out.strip())
+
+
+def report_claims(formal, temp):
+    """ADR 0003 T1, advisory: prints the claim-transfer status without changing this script's verdict."""
+    observation = temp / "lean-observation.json"
+    observation.write_text(run(["lake", "exe", "claimaudit", "SpecBridge.Reservation", "Oracle"], cwd=formal),
+                           encoding="utf-8")
+    try:
+        report = claims.evaluate(ROOT / "example", "docs/claim-transfer.json", observation)
+    except (OSError, ValueError) as exc:
+        print(f"Claim transfer (advisory): invalid input: {exc}", flush=True)
+        return
+    for claim in report["claims"]:
+        summary = ", ".join(f'{c["id"]}={c["status"]}' for c in claim["checks"])
+        print(f'Claim transfer (advisory): {claim["id"]} {claim["status"]}: {summary}', flush=True)
 
 
 def verify_scala(cli, temp, native, oracle):

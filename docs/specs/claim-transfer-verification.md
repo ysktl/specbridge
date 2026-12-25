@@ -37,6 +37,26 @@ TR05のフローでは現行Cのmainは入力を受け付けないため将来�
 - 既存5例と289組では捕捉できない独立の境界変異を少なくとも1件検出し、弱い主張・別入口・同時誤解を区別できること。変異の作成者と評価の期待値を承認する者を分ける。限られた変異で完全性や製品全体の欠陥率を推定しない。
 - 追加の設定・担当者・再現作業の負担を記録。2 context で再利用メリットが出ない、既存ルールと重複する、隔離や独立した証跡が確保できない場合はT4の一般化を停止し、既存方式＋小さな固定負例に後退する。
 
-## 4. 実装開始条件と再現
+## 4. T1 の実施結果（2026-12-26）
+
+基準版 `d8e3a9a`（PR #12 マージ後）。Lean 4.19.0。T0: `verify_demo.py` は既存の2定理・5例・289行・Scala契約/adapter を変更前後とも合格、単体テストは76件から92件に増加（追加16件は `tests/test_claims.py`）。
+
+実装: `example/formal/ClaimAudit.lean`（`lake exe claimaudit`）が命題・定義本体の可読形と `pp.all` 形、推移的公理、命題が言及する定数、到達するパッケージ内定数を出力する。`specbridge claims` が sidecar `example/docs/claim-transfer.json` と照合する。sidecar の `baseline` は観測値そのもので、`approval` は人が付ける（現状 null）。
+
+`example/formal` の短命コピーに変異を入れ、ビルド・観測・照合した。7件ともビルド可能。同じ手順で変更なしのコピーは基準と同じ結果になる。
+
+| 変異 | claim_review | proof | pairing |
+| --- | --- | --- | --- |
+| 基準（変更なし） | unverified（unapproved） | match | unverified（C/Scala は T2） |
+| TR02 Lean の上限 16→17（定義・両定理） | unverified（statement_changed ×3） | match | unverified |
+| TR02 sound の結論を `remaining + request = stock` だけに弱化 | unverified（statement_changed） | match | unverified |
+| TR03 第二の定義 `reserve2` を追加し Oracle だけそちらへ | unverified（unapproved） | match | **mismatch**（driver_bypasses_model） |
+| TR03 complete を別定義 `reserveB` についての定理へ | unverified（statement_changed） | **mismatch**（theorem_not_about_model） | unverified |
+| TR04 complete を削除 | unverified（statement_changed） | **mismatch**（obligation_missing） | unverified |
+| TR04 complete の証明に `Classical.byContradiction` | unverified（unapproved） | **mismatch**（axiom_not_allowed） | unverified |
+
+限界: TR02 の2件は proof・pairing では検出せず、claim review の再レビュー要求でだけ表れる。C の上限を 17 にする変異は T1 の対象外（T2 の TR05/TR06）。承認と baseline は同じ sidecar にあり、変更者が両方を書き換える場合（TR13）は T1 では防げない。重複ID・未知の検査名・規則外の要求・Lake ルート外の入口・観測の重複定数とスキーマ違いは入力不正（終了 2）として単体テストで確認した。
+
+## 5. 実装開始条件と再現
 
 現状の再現方法は [README](../../README.md) と [既存検証結果](verification.md) に従う。追加ハーネスや sidecar の実行コマンドは T1/T2 で実装してから記載する。未存在のCLIを既存機能として案内しない。実装と検証を分け、最新コミットとレビュー版を固定してレポートを保存する。合成データ以外・実配備・依存や権限の拡大は別判断。既存 CI の全件実行を継続し、PoC合格とマージ・リリース承認は別とする。

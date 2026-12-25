@@ -94,6 +94,15 @@ python3 scripts/verify_demo.py --lean-c-only
 4. Scala の `contract` モジュール（プロトコルの復号と結果型。Kyo なし）を単独でテストし、そこから Kyo や adapter を import するとコンパイルできないことを確認する。
 5. Kyo の `adapter` が同じCバイナリを期限・出力上限付きの別プロセスで起動し、全行をLeanと比較する。使えない出力は未評価（終了 3）で、業務上の拒否や一致にはしない。
 
+手順1の後、主張移送の助言行（[ADR 0003](docs/adr/ADR_0003_claim-transfer-and-trust-boundary.md) T1）も出力する。スクリプトの終了コードは変えない。単独でも実行できる：
+
+```sh
+(cd example/formal && lake build && lake exe claimaudit SpecBridge.Reservation Oracle) > /tmp/lean-observation.json
+python3 -m specbridge claims example --observation /tmp/lean-observation.json   # 承認されるまで終了 3
+```
+
+`claimaudit` は Lean が実際に展開した命題・定義本体・推移的公理と、命題が言及し実行ドライバが到達するパッケージ内定数を出力する。`specbridge claims` はそれを `example/docs/claim-transfer.json` と照合する。命題・モデル定義・要求行が変われば再レビューが必要で、以前の承認は継承しない。定理の欠落、許可外の公理、別定義についての定理、モデルを呼ばないオラクルは `mismatch`。C/Scala の実入口・入力境界・ハーネス制御は T2 まで `unverified` と表示する。
+
 これは有限領域での実行照合。一般のCの完全正当性、FFIの安全性、分散ワーカーの耐久性は証明していない。デモは意図的に、証明可能な純粋な計算コアと、別途運用証拠が必要な境界を分けている。
 
 ## docs-template との対応
