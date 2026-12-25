@@ -66,6 +66,10 @@ docs/requirements.md + docs/rules/           docs/architecture.md（目標）
 
 - 既存の正常系289組の比較に、業務側が定めた独立の異常系を追加する。まず固定幅整数の上限、入力破損、子プロセスの異常終了とタイムアウトを対象にする。受入条件は、同じ入力に対する値、失敗型、副作用の扱いを境界ごとに確認できること。FFI の評価は同一プロセス化が必要になった時点で別ADRに残す。
 
+### 4. Scala の実装境界と複数ビルド単位の依存を検証する（提案）
+
+- [ADR 0002](adr/ADR_0002_scala-boundary-evidence.md) と [Scala 実装境界・運用証跡計画](specs/scala-boundary-plan.md) に、P2/P4 を横断する最小2モジュール、厳密な復号・失敗型、sbt/Zinc の跨モジュール依存、独立負例・運用計測を記録。実装前の提案であり、既存CI・配備証跡・リリース条件は変更しない。各段階は [検証計画](specs/scala-boundary-verification.md) で確認する。
+
 ## 一次資料
 
 - [docs-template: Large documentation / traceability](https://github.com/ysktl/docs-template/blob/main/large/traceability.md)
