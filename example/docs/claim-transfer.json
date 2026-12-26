@@ -1,0 +1,54 @@
+{
+  "schema": "specbridge.claim-transfer/1",
+  "lean_root": "formal",
+  "claims": [
+    {
+      "id": "CT-STOCK-FR001",
+      "rule": "RULE-STOCK-001",
+      "requirements": [
+        "FR-001"
+      ],
+      "theorems": [
+        "SpecBridge.reserve_sound",
+        "SpecBridge.reserve_complete"
+      ],
+      "model_entry": "formal/SpecBridge/Reservation.lean#SpecBridge.reserve",
+      "oracle_entry": "formal/Oracle.lean#main",
+      "allowed_axioms": [
+        "propext",
+        "Quot.sound"
+      ],
+      "required_checks": [
+        "claim_review",
+        "proof",
+        "pairing",
+        "grid",
+        "boundary",
+        "harness_control"
+      ],
+      "baseline": {
+        "lean_version": "4.19.0",
+        "requirements": {
+          "FR-001": "| FR-001 | 在庫予約の受理条件 | 予約数が正で現在庫以下、在庫数が0〜16のときだけ受理。受理後の残数と予約数の合計は元の在庫数と一致。 |"
+        },
+        "declarations": {
+          "SpecBridge.reserve": {
+            "type": "Nat → Nat → Option Nat",
+            "type_sha256": "4974ba7780e9efde45a0ce15846062ab36391dc02c76e007e25c44871295b9cb",
+            "value": "fun stock request => if 0 < request ∧ request ≤ stock ∧ stock ≤ 16 then some (stock - request) else none",
+            "value_sha256": "84d6b915b83eaba050f3e2c6349b4d8e8b5f75029748850e72baa86d8abebc62"
+          },
+          "SpecBridge.reserve_sound": {
+            "type": "∀ (stock request remaining : Nat),\n  SpecBridge.reserve stock request = some remaining →\n    0 < request ∧ request ≤ stock ∧ stock ≤ 16 ∧ remaining + request = stock",
+            "type_sha256": "08ac711e8c8451b11ceb5fbb56bd4d1c2a22f931ccb71f1c8f79c0d426e318dc"
+          },
+          "SpecBridge.reserve_complete": {
+            "type": "∀ (stock request : Nat),\n  0 < request ∧ request ≤ stock ∧ stock ≤ 16 → SpecBridge.reserve stock request = some (stock - request)",
+            "type_sha256": "6d6329549c15d5144c7c8886d85c482bd78f6177f0d179e6d18bebafb49138b8"
+          }
+        }
+      },
+      "approval": null
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+ "schema": "specbridge.lean-observation/1",
+ "modules": [
+  "SpecBridge.Reservation",
+  "Oracle"
+ ],
+ "lean_version": "4.19.0",
+ "constants": [
+  {
+   "value_exact": "@Bind.bind.{0, 0} IO (@Monad.toBind.{0, 0} IO (@instMonadEIO IO.Error)) PUnit.{1} Unit\n  (@ForIn.forIn.{0, 0, 0, 0} (EIO IO.Error) Std.Range Nat (@instForInOfForIn'.{0, 0, 0, 0} (EIO IO.Error) Std.Range Nat (@inferInstance.{1} (Membership.{0, 0} Nat Std.Range) Std.instMembershipNatRange) (@Std.Range.instForIn'NatInferInstanceMembership.{0, 0} (EIO IO.Error))) PUnit.{1} (@instMonadEIO IO.Error) (Std.Range.mk (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) (@OfNat.ofNat.{0} Nat 17 (instOfNatNat 17)) (@OfNat.ofNat.{0} Nat 1 (instOfNatNat 1)) Nat.zero_lt_one) PUnit.unit.{1} fun (stock : Nat) (r : PUnit.{1}) =>\n    @Bind.bind.{0, 0} (EIO IO.Error) (@Monad.toBind.{0, 0} (EIO IO.Error) (@instMonadEIO IO.Error)) PUnit.{1} (ForInStep.{0} PUnit.{1})\n      (@ForIn.forIn.{0, 0, 0, 0} (EIO IO.Error) Std.Range Nat (@instForInOfForIn'.{0, 0, 0, 0} (EIO IO.Error) Std.Range Nat (@inferInstance.{1} (Membership.{0, 0} Nat Std.Range) Std.instMembershipNatRange) (@Std.Range.instForIn'NatInferInstanceMembership.{0, 0} (EIO IO.Error))) PUnit.{1} (@instMonadEIO IO.Error) (Std.Range.mk (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) (@OfNat.ofNat.{0} Nat 17 (instOfNatNat 17)) (@OfNat.ofNat.{0} Nat 1 (instOfNatNat 1)) Nat.zero_lt_one) PUnit.unit.{1} fun (request : Nat) (r : PUnit.{1}) =>\n        let value : String := main.match_1.{1} (fun (x : Option.{0} Nat) => String) (SpecBridge.reserve stock request) (fun (remaining : Nat) => @ToString.toString.{0} Nat instToStringNat remaining) fun (_ : Unit) => \"reject\";\n        @Bind.bind.{0, 0} (EIO IO.Error) (@Monad.toBind.{0, 0} (EIO IO.Error) (@instMonadEIO IO.Error)) Unit (ForInStep.{0} PUnit.{1}) (@IO.println.{0} String instToStringString (@HAppend.hAppend.{0, 0, 0} String String String (@instHAppendOfAppend.{0} String String.instAppend) (@HAppend.hAppend.{0, 0, 0} String String String (@instHAppendOfAppend.{0} String String.instAppend) (@HAppend.hAppend.{0, 0, 0} String String String (@instHAppendOfAppend.{0} String String.instAppend) (@HAppend.hAppend.{0, 0, 0} String String String (@instHAppendOfAppend.{0} String String.instAppend) (@HAppend.hAppend.{0, 0, 0} String String String (@instHAppendOfAppend.{0} String String.instAppend) (@HAppend.hAppend.{0, 0, 0} String String String (@instHAppendOfAppend.{0} String String.instAppend) (@ToString.toString.{0} String instToStringString \"\") (@ToString.toString.{0} Nat instToStringNat stock)) (@ToString.toString.{0} String instToStringString \" \")) (@ToString.toString.{0} Nat instToStringNat request)) (@ToString.toString.{0} String instToStringString \" \")) (@ToString.toString.{0} String instToStringString value)) (@ToString.toString.{0} String instToStringString \"\"))) fun (x : PUnit.{1}) => @Pure.pure.{0, 0} (EIO IO.Error) (@Applicative.toPure.{0, 0} (EIO IO.Error) (@Monad.toApplicative.{0, 0} (EIO IO.Error) (@instMonadEIO IO.Error))) (ForInStep.{0} PUnit.{1}) (@ForInStep.yield.{0} PUnit.{1} PUnit.unit.{1}))\n      fun (r : PUnit.{1}) => @Bind.bind.{0, 0} (EIO IO.Error) (@Monad.toBind.{0, 0} (EIO IO.Error) (@instMonadEIO IO.Error)) PUnit.{1} (ForInStep.{0} PUnit.{1}) (@Pure.pure.{0, 0} (EIO IO.Error) (@Applicative.toPure.{0, 0} (EIO IO.Error) (@Monad.toApplicative.{0, 0} (EIO IO.Error) (@instMonadEIO IO.Error))) PUnit.{1} PUnit.unit.{1}) fun (x : PUnit.{1}) => @Pure.pure.{0, 0} (EIO IO.Error) (@Applicative.toPure.{0, 0} (EIO IO.Error) (@Monad.toApplicative.{0, 0} (EIO IO.Error) (@instMonadEIO IO.Error))) (ForInStep.{0} PUnit.{1}) (@ForInStep.yield.{0} PUnit.{1} PUnit.unit.{1}))\n  fun (r : PUnit.{1}) => @Pure.pure.{0, 0} IO (@Applicative.toPure.{0, 0} IO (@Monad.toApplicative.{0, 0} IO (@instMonadEIO IO.Error))) Unit PUnit.unit.{1}",
+   "value": "do\n  forIn { stop := 17, step_pos := Nat.zero_lt_one } PUnit.unit fun stock r => do\n      forIn { stop := 17, step_pos := Nat.zero_lt_one } PUnit.unit fun request r =>\n          let value :=\n            match SpecBridge.reserve stock request with\n            | some remaining => toString remaining\n            | none => \"reject\";\n          do\n          IO.println\n              (toString \"\" ++ toString stock ++ toString \" \" ++ toString request ++ toString \" \" ++ toString value ++\n                toString \"\")\n          pure (ForInStep.yield PUnit.unit)\n      pure PUnit.unit\n      pure (ForInStep.yield PUnit.unit)\n  pure PUnit.unit",
+   "type_exact": "IO Unit",
+   "type": "IO Unit",
+   "reaches": [
+    "SpecBridge.reserve",
+    "main.match_1"
+   ],
+   "name": "main",
+   "module": "Oracle",
+   "mentions": [],
+   "kind": "def",
+   "axioms": [
+    "Quot.sound",
+    "propext"
+   ]
+  },
+  {
+   "value_exact": "fun (stock request : Nat) => @ite.{1} (Option.{0} Nat) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) request) (And (@LE.le.{0} Nat instLENat request stock) (@LE.le.{0} Nat instLENat stock (@OfNat.ofNat.{0} Nat 16 (instOfNatNat 16))))) (@instDecidableAnd (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) request) (And (@LE.le.{0} Nat instLENat request stock) (@LE.le.{0} Nat instLENat stock (@OfNat.ofNat.{0} Nat 16 (instOfNatNat 16)))) (Nat.decLt (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) request) (@instDecidableAnd (@LE.le.{0} Nat instLENat request stock) (@LE.le.{0} Nat instLENat stock (@OfNat.ofNat.{0} Nat 16 (instOfNatNat 16))) (Nat.decLe request stock) (Nat.decLe stock (@OfNat.ofNat.{0} Nat 16 (instOfNatNat 16))))) (@Option.some.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) stock request)) (@Option.none.{0} Nat)",
+   "value": "fun stock request => if 0 < request \u2227 request \u2264 stock \u2227 stock \u2264 16 then some (stock - request) else none",
+   "type_exact": "Nat \u2192 Nat \u2192 Option.{0} Nat",
+   "type": "Nat \u2192 Nat \u2192 Option Nat",
+   "reaches": [],
+   "name": "SpecBridge.reserve",
+   "module": "SpecBridge.Reservation",
+   "mentions": [],
+   "kind": "def",
+   "axioms": []
+  },
+  {
+   "type_exact": "\u2200 (stock request : Nat), And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) request) (And (@LE.le.{0} Nat instLENat request stock) (@LE.le.{0} Nat instLENat stock (@OfNat.ofNat.{0} Nat 16 (instOfNatNat 16)))) \u2192 @Eq.{1} (Option.{0} Nat) (SpecBridge.reserve stock request) (@Option.some.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) stock request))",
+   "type": "\u2200 (stock request : Nat),\n  0 < request \u2227 request \u2264 stock \u2227 stock \u2264 16 \u2192 SpecBridge.reserve stock request = some (stock - request)",
+   "reaches": [
+    "SpecBridge.reserve"
+   ],
+   "name": "SpecBridge.reserve_complete",
+   "module": "SpecBridge.Reservation",
+   "mentions": [
+    "SpecBridge.reserve"
+   ],
+   "kind": "theorem",
+   "axioms": [
+    "propext"
+   ]
+  },
+  {
+   "type_exact": "\u2200 (stock request remaining : Nat), @Eq.{1} (Option.{0} Nat) (SpecBridge.reserve stock request) (@Option.some.{0} Nat remaining) \u2192 And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat 0 (instOfNatNat 0)) request) (And (@LE.le.{0} Nat instLENat request stock) (And (@LE.le.{0} Nat instLENat stock (@OfNat.ofNat.{0} Nat 16 (instOfNatNat 16))) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) remaining request) stock)))",
+   "type": "\u2200 (stock request remaining : Nat),\n  SpecBridge.reserve stock request = some remaining \u2192\n    0 < request \u2227 request \u2264 stock \u2227 stock \u2264 16 \u2227 remaining + request = stock",
+   "reaches": [
+    "SpecBridge.reserve",
+    "SpecBridge.reserve_sound._proof_1"
+   ],
+   "name": "SpecBridge.reserve_sound",
+   "module": "SpecBridge.Reservation",
+   "mentions": [
+    "SpecBridge.reserve"
+   ],
+   "kind": "theorem",
+   "axioms": [
+    "Quot.sound",
+    "propext"
+   ]
+  }
+ ]
+}
