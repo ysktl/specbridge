@@ -92,16 +92,19 @@ python3 scripts/verify_demo.py --lean-c-only
 2. Compare **five acceptance examples not generated from Lean** with the executable model.
 3. Run Lean as an oracle and compare C output for all 289 combinations of stock and request quantities from 0 to 16.
 4. Test the Scala `contract` module (protocol decoder and typed results; no Kyo) on its own, and confirm that importing Kyo or the adapter from it does not compile.
-5. Have the Kyo `adapter` launch the same C binary as a separate process with a timeout and output budget, and compare every row with Lean. Unusable output is `unverified` (exit 3), never a rejection or a match.
+5. Have the Kyo `adapter` launch the same C binary as a separate process with a timeout and output budget, and compare every row with Lean; then run it on the 24 independent cases and compare with their expected answers. Unusable output is `unverified` (exit 3), never a rejection or a match.
 
-After step 1 the script also prints an advisory claim-transfer line ([ADR 0003](docs/adr/ADR_0003_claim-transfer-and-trust-boundary.md), T1). It does not change the script's exit code. The same report can be produced on its own:
+At the end the script also prints an advisory claim-transfer report ([ADR 0003](docs/adr/ADR_0003_claim-transfer-and-trust-boundary.md), T1/T2). It does not change the script's exit code. For T2 the script also runs the C and Lean entries on explicit inputs: the 24 cases in `example/docs/boundary.json`, written from FR-001 and not generated from Lean or C, and 256 inputs from a fixed seed, run twice in different orders. It also runs three copies of the C entry with known-wrong bodies. `--observations DIR` keeps what was run, and the report can then be produced on its own:
 
 ```sh
-(cd example/formal && lake build && lake exe claimaudit SpecBridge.Reservation Oracle) > /tmp/lean-observation.json
-python3 -m specbridge claims example --observation /tmp/lean-observation.json   # exit 3 until a reviewer approves
+python3 scripts/verify_demo.py --observations /tmp/specbridge-obs
+python3 -m specbridge claims example --observation /tmp/specbridge-obs/lean-observation.json \
+  --native-observation /tmp/specbridge-obs/native-observation.json   # exit 3 until a reviewer approves
 ```
 
-`claimaudit` prints what Lean actually elaborated: each statement, each definition body, transitive axioms, and which package constants a statement mentions or a driver reaches. `specbridge claims` compares that with `example/docs/claim-transfer.json`. A changed statement, model body, or requirement row means the claim must be reviewed again; an earlier approval is not carried over. A missing theorem, an axiom outside the allowlist, a theorem about another definition, or an oracle that does not call the model is a `mismatch`. Checks of the C/Scala entry points, input boundaries, and harness controls are reported as `unverified` until T2.
+`claimaudit` (`lake exe claimaudit SpecBridge.Reservation Oracle`) prints what Lean actually elaborated: each statement, each definition body, transitive axioms, and which package constants a statement mentions or a driver reaches. `specbridge claims` compares that with `example/docs/claim-transfer.json`. A changed statement, model body, requirement row, or expectations file means the claim must be reviewed again; an earlier approval is not carried over. A missing theorem, an axiom outside the allowlist, a theorem about another definition, or an oracle that does not call the model is a `mismatch`.
+
+With `--native-observation`, it also judges the entries. `boundary` compares each entry's answers with the independent expectations, and Lean with C on the seeded inputs. A value that is not a canonical uint32 decimal must be `invalid` in C, never a rejection; Lean, whose input is `Nat`, is not held to that representation. `harness_control` checks two things: a known-wrong `reserve` body must change C's answers (proving the driver calls it), and each wrong body must be seen by the expectations. If the harness fails, `grid` and `boundary` become `unverified` and keep their findings. Unusable output is `unverified`, never a rejection. Without the native observation, those checks are `unverified`.
 
 This is execution comparison over a finite domain. It does not prove general C correctness, FFI safety, or distributed worker durability. The demo deliberately separates the provable pure computation core from boundaries requiring separate operational evidence.
 

@@ -57,6 +57,39 @@ TR05のフローでは現行Cのmainは入力を受け付けないため将来�
 
 限界: TR02 の2件は proof・pairing では検出せず、claim review の再レビュー要求でだけ表れる。C の上限を 17 にする変異は T1 の対象外（T2 の TR05/TR06）。承認と baseline は同じ sidecar にあり、変更者が両方を書き換える場合（TR13）は T1 では防げない。重複ID・未知の検査名・規則外の要求・Lake ルート外の入口・観測の重複定数とスキーマ違いは入力不正（終了 2）として単体テストで確認した。
 
-## 5. 実装開始条件と再現
+## 5. T2 の実施結果（2026-12-26）
+
+基準版 `db377ec`（PR #13 マージ後）。Lean 4.19.0、Scala 3.7.3/Kyo 0.19.0。T0: `verify_demo.py` は既存の2定理・5例・289行・Scala契約/adapter を変更前後とも合格。単体テストは92件から116件（追加は `tests/test_boundary.py`）、Scala は contract 8→12件（`CasesSuite`）、adapter 5→6件。
+
+実装:
+
+- C の `main` は引数なしで従来の289行、`reserve cases FILE` で cases protocol v1（入力 `ID STOCK REQUEST`、出力 `ID (残数|reject|invalid)`）。同じ `reserve` を呼ぶ。`invalid` は uint32 の正規10進でない入力で、業務上の拒否とは別。行の形が崩れていれば終了 2。
+- Lean の `oracle cases FILE` は同じ protocol。入力は `Nat` のままで、uint32 に収まらない値にもモデルの答えを返す。
+- 独立期待値 `example/docs/boundary.json`（24件）。FR-001 の文面から書き、出力から生成しない。sidecar の baseline がこのファイルのハッシュを持つので、期待値を変えると claim review の再レビューが必要（`expectations_changed`）。
+- 固定 seed（20261226、256件）の入力を順序を変えて2回、別プロセスで実行する。トークンは 0〜20、uint32 の端（4294967294/5）、範囲外（2^32、2^64）、不正（`-1`、`01`、`+3`、`x`、空）から選ぶ。Lean と C を比べる。範囲外では C の `invalid` だけを求め、不正では両方に `invalid` を求める。
+- ハーネス対照: C の `reserve` 本体を3つの既知の誤り（上限17、残数+1、常に reject）に置き換えたコピーを作り、独立24件で実行する。どれでも答えが変わらなければドライバが対象を呼んでいない（`control_undetected`）。期待値との差が出ない対照があれば、その誤りを入力が捉えていない（`cases_blind_to_control`）。比較器は差を埋め込んだ自己検査を通す。対照が不合格なら `grid` と `boundary` は所見を保ったまま `unverified`。
+- Scala adapter は同じ実行物を同じ型付きポートで cases mode でも実行し、独立期待値と比べる（`Check cases`）。
+- 判定は `specbridge claims --native-observation`（`specbridge/boundary.py`、純粋）。観測は `verify_demo.py --observations DIR` が書く。
+
+`example/` の短命コピーに変異を入れ、`verify_demo.py --incremental --lean-c-only` と `specbridge claims` を実行した（`--lean-c-only` のため pairing は全行 `adapter_not_run`）。変更なしのコピーは基準と同じ結果。
+
+| 変異 | 結果 | 捉えた検査 |
+| --- | --- | --- |
+| 基準（変更なし） | grid・boundary・harness_control すべて match | — |
+| TR06 Lean と C の上限を両方17（定義・両定理） | boundary mismatch（independent_mismatch: B10, B11 を Lean・C とも）、claim review statement_changed | 独立期待値。Lean/C は一致し、289行と5例は合格 |
+| TR06 Lean と C の両方で `request ≤ stock` を `<` に | 既存の受入例（1,1→0）で停止 | 既存5例 |
+| TR07 C の `stock > 16` を `>=` に | 既存の289行比較で停止 | 既存グリッド |
+| TR07 C だけ上限17 | boundary mismatch（independent_mismatch、model_native_mismatch） | 独立期待値と seed 入力。289行・5例は合格 |
+| TR07 C の残数+1 | 既存の289行比較で停止 | 既存グリッド |
+| TR07 Lean だけ上限17 | boundary mismatch（independent_mismatch、model_native_mismatch）、claim review statement_changed | 独立期待値と seed 入力。289行・5例は合格 |
+| TR05 C が uint32 超を切り捨てる | boundary mismatch（independent_mismatch、representation_violation） | 独立期待値（B15〜B17）と seed 入力 |
+| TR08 C の cases が等価な別関数を呼ぶ | harness_control mismatch（control_undetected）。grid・boundary は unverified（harness_unproven）、pairing native_unpaired | 置換対照 |
+| TR08 C の cases が常に reject | harness_control mismatch（control_undetected）。boundary は所見を保ったまま unverified | 置換対照 |
+
+既存の5例・289行で捉えない独立の境界変異は3件（C だけ上限17、Lean だけ上限17、uint32 超の切り捨て）。TR06 の上限17の同時変更は、Lean と C が一致しても独立期待値で捉えた。次は単体テストで確認した。TR09（出力の不正: 未知語、余計な列、非正規の数、重複・順序違い・途中終了・空・CR・範囲外の残数・終了状態）、TR10（順序で答えが変わる）、比較器の盲目化、対照の欠落・適用不能、古い観測、期待値の変更、入力不正。
+
+限界: 変異の作成者と期待値の作成者は同じ（Claude）で、§3 の分離を満たさない。期待値は人のレビューを経ていない（`approval` は null のまま）。対照の本体は `boundary.py` にあり、PR作成者が期待値・対照・判定器を同時に変える場合（TR13）は防げない。Scala adapter の cases 比較は独立期待値だけを見る。Lean との比較は Python 側で行う。CI の経過時間の比較（§3）は未計測。
+
+## 6. 実装開始条件と再現
 
 現状の再現方法は [README](../../README.md) と [既存検証結果](verification.md) に従う。追加ハーネスや sidecar の実行コマンドは T1/T2 で実装してから記載する。未存在のCLIを既存機能として案内しない。実装と検証を分け、最新コミットとレビュー版を固定してレポートを保存する。合成データ以外・実配備・依存や権限の拡大は別判断。既存 CI の全件実行を継続し、PoC合格とマージ・リリース承認は別とする。

@@ -26,6 +26,16 @@ class CheckSuite extends munit.FunSuite:
       assertEquals((report.status, report.matched), (Status.Unverified, 0), failure.toString)
   }
 
+  test("explicit cases are compared with independent answers through the same typed port") {
+    val expected = Files.write(Files.createTempFile("specbridge-expected-", ".txt"), "B01 reject\nB02 0\n".getBytes(UTF_8))
+    try
+      assertEquals(Check.verifyCases(port(Right("B01 reject\nB02 0\n".getBytes(UTF_8))), expected).status, Status.Match)
+      assertEquals(Check.verifyCases(port(Right("B01 reject\nB02 1\n".getBytes(UTF_8))), expected).status,
+        Status.Mismatch)
+      assertEquals(Check.verifyCases(port(Left(PortFailure.NonZeroExit(2))), expected).status, Status.Unverified)
+    finally Files.delete(expected)
+  }
+
   test("an unreadable oracle is invalid input and the port is not run") {
     var ran = false
     val report = Check.verify(() => { ran = true; Right(grid) }, Path.of("/nonexistent/specbridge-oracle"))
@@ -34,11 +44,11 @@ class CheckSuite extends munit.FunSuite:
 
   test("a real child: exit code, timeout, output budget and start failure are typed") {
     assume(Files.isExecutable(shell), "needs /bin/sh")
-    assertEquals(sh("printf 'ok\\n'").grid().map(String(_, UTF_8)), Right("ok\n"))
-    assertEquals(sh("exit 7").grid(), Left(PortFailure.NonZeroExit(7)))
-    assertEquals(sh("sleep 30").grid(), Left(PortFailure.TimedOut(2)))
-    assertEquals(sh("exec yes").grid(), Left(PortFailure.OutputLimitExceeded(32768)))
-    assert(ProcessNative(Seq("/nonexistent/specbridge-native")).grid().left.exists {
+    assertEquals(sh("printf 'ok\\n'").output().map(String(_, UTF_8)), Right("ok\n"))
+    assertEquals(sh("exit 7").output(), Left(PortFailure.NonZeroExit(7)))
+    assertEquals(sh("sleep 30").output(), Left(PortFailure.TimedOut(2)))
+    assertEquals(sh("exec yes").output(), Left(PortFailure.OutputLimitExceeded(32768)))
+    assert(ProcessNative(Seq("/nonexistent/specbridge-native")).output().left.exists {
       case PortFailure.StartFailed(_) => true
       case _ => false
     })
@@ -46,5 +56,5 @@ class CheckSuite extends munit.FunSuite:
 
   test("the child gets no environment") {
     assume(Files.isExecutable(shell), "needs /bin/sh")
-    assertEquals(sh("printf '%s' \"${HOME-unset}\"").grid().map(String(_, UTF_8)), Right("unset"))
+    assertEquals(sh("printf '%s' \"${HOME-unset}\"").output().map(String(_, UTF_8)), Right("unset"))
   }

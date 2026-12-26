@@ -31,7 +31,7 @@ object Grid:
       else Right(if answer == "reject" then Outcome.Rejected else Outcome.Accepted(answer.toInt))
     case _ => Left(s"not a v1 row: '$line'")
 
-  private def utf8(bytes: Array[Byte]): Either[String, String] =
+  private[contract] def utf8(bytes: Array[Byte]): Either[String, String] =
     try
       Right(StandardCharsets.UTF_8.newDecoder()
         .onMalformedInput(CodingErrorAction.REPORT)

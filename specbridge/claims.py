@@ -1,4 +1,4 @@
-"""Claim transfer T1 (ADR 0003): compare declared claims with what Lean actually elaborated.
+"""Claim transfer T1/T2 (ADR 0003): compare declared claims with what Lean elaborated and the entries did.
 
 Advisory only. A claim is judged per check; a check this phase cannot perform is reported as
 `unverified`, never dropped. Names, hashes and approvals are compared, but none of them is
@@ -8,16 +8,18 @@ import hashlib
 import json
 from pathlib import PurePosixPath
 
+from . import boundary
 from .core import TABLE_REQ, Invalid, checked_path, exact, load_project, read_file, unique_dict
 
 SCHEMA = "specbridge.claim-transfer/1"
 OBSERVATION = "specbridge.lean-observation/1"
 MAX_OBSERVATION_BYTES = 4_194_304
 CHECKS = ("claim_review", "proof", "pairing", "grid", "boundary", "harness_control")
-CLAIM_KEYS = "id rule requirements theorems model_entry oracle_entry allowed_axioms required_checks baseline approval"
+CLAIM_KEYS = ("id rule requirements theorems model_entry oracle_entry boundary_cases allowed_axioms required_checks "
+              "baseline approval")
 CONSTANT_KEYS = {"name", "kind", "module", "type", "type_exact", "axioms", "mentions", "reaches"}
 EXIT = {"match": 0, "mismatch": 1, "invalid": 2, "unverified": 3}
-LATER = "T2 で実装予定。この段階では実行していない。"
+NOT_OBSERVED = "C/Scala の実入口の観測（--native-observation）がない。"
 
 
 def sha256(text):
@@ -82,10 +84,18 @@ def load_claims(root, relative):
         claim["_model"] = entry(root, lean_root, claim["model_entry"], "model_entry")
         claim["_oracle"] = entry(root, lean_root, claim["oracle_entry"], "oracle_entry")
         claim["_rule"] = rule.obj
+        if not isinstance(claim["boundary_cases"], str):
+            raise Invalid(f"{claim['id']}: boundary_cases must be a path")
+        checked_path(root, claim["boundary_cases"])
+        native = rule.obj["refs"].get("c")
+        if not isinstance(native, str) or native.count("#") != 1:
+            raise Invalid(f"{claim['id']}: {claim['rule']} has no C entry path#function")
+        claim["_native"] = native.split("#")[0]
+        checked_path(root, claim["_native"])
         if claim["baseline"] is not None:
-            base = exact(claim["baseline"], "lean_version requirements declarations", "baseline")
-            if not isinstance(base["requirements"], dict) or not isinstance(base["declarations"], dict):
-                raise Invalid(f"{claim['id']}: baseline requirements and declarations must be objects")
+            base = exact(claim["baseline"], "lean_version requirements declarations expectations", "baseline")
+            if any(not isinstance(base[k], dict) for k in ("requirements", "declarations", "expectations")):
+                raise Invalid(f"{claim['id']}: baseline requirements, declarations and expectations must be objects")
         if claim["approval"] is not None:
             exact(claim["approval"], "by on baseline_sha256", "approval")
     return project, data
@@ -116,8 +126,8 @@ def load_observation(path):
     return obs, constants
 
 
-def snapshot(claim, obs, constants, rows):
-    """The reviewable content of a claim as observed now: statements, not names."""
+def snapshot(root, claim, obs, constants, rows):
+    """The reviewable content of a claim as observed now: statements and expectations, not names."""
     declarations = {}
     for name in (claim["_model"][1], *claim["theorems"]):
         c = constants.get(name)
@@ -129,7 +139,8 @@ def snapshot(claim, obs, constants, rows):
         declarations[name] = d
     return {"lean_version": obs["lean_version"],
             "requirements": {r: rows.get(r) for r in claim["requirements"]},
-            "declarations": declarations}
+            "declarations": declarations,
+            "expectations": {claim["boundary_cases"]: sha256(read_file(root, claim["boundary_cases"]))}}
 
 
 def baseline_digest(baseline):
@@ -162,6 +173,10 @@ def review(claim, current):
         if base["requirements"].get(req) != current["requirements"].get(req):
             out.append(finding("requirement_changed", f"{req} の規範文が記録と異なる。", "unverified",
                                reviewed=base["requirements"].get(req), observed=current["requirements"].get(req)))
+    for path in sorted(set(base["expectations"]) | set(current["expectations"])):
+        if base["expectations"].get(path) != current["expectations"].get(path):
+            out.append(finding("expectations_changed", f"{path} の独立期待値が記録と異なる。", "unverified",
+                               reviewed=base["expectations"].get(path), observed=current["expectations"].get(path)))
     for name in sorted(set(base["declarations"]) | set(current["declarations"])):
         was, now = base["declarations"].get(name), current["declarations"].get(name)
         if was != now:
@@ -199,7 +214,8 @@ def proof(claim, obs, constants):
     return check("proof", out, unverified=missing)
 
 
-def pairing(claim, obs, constants):
+def pairing(claim, obs, constants, native):
+    """`native` is boundary.evaluate's pairing findings for the C/Scala entries, or None if not observed."""
     out, pending = [], []
     for role, (module, name) in (("model_entry", claim["_model"]), ("oracle_entry", claim["_oracle"])):
         if module not in obs["modules"]:
@@ -211,22 +227,31 @@ def pairing(claim, obs, constants):
     oracle, model = constants.get(claim["_oracle"][1]), claim["_model"][1]
     if oracle is not None and model not in oracle["reaches"]:
         out.append(finding("driver_bypasses_model", f"{claim['_oracle'][1]} は {model} を呼ばない。"))
-    refs = claim["_rule"]["refs"]
-    pending.append(finding("native_unpaired", f"{refs['c']} と {refs['scala']} の実入口との対応は {LATER}",
-                           "unverified"))
+    if native is None:
+        refs = claim["_rule"]["refs"]
+        pending.append(finding("native_unpaired", f"{refs['c']} と {refs['scala']}: {NOT_OBSERVED}", "unverified"))
+    else:
+        out += [f for f in native if f["severity"] == "mismatch"]
+        pending += [f for f in native if f["severity"] != "mismatch"]
     return check("pairing", out, unverified=pending)
 
 
-def evaluate(root, claims_path, observation_path):
+def evaluate(root, claims_path, observation_path, native_path=None):
     project, data = load_claims(root, claims_path)
     obs, constants = load_observation(observation_path)
+    native_obs = boundary.load_native(native_path) if native_path is not None else None
+    if native_obs is not None and native_obs["claim"] not in {c["id"] for c in data["claims"]}:
+        raise Invalid(f"native observation is for unknown claim {native_obs['claim']!r}")
     rows = requirement_rows(root, project)
     results = []
     for claim in data["claims"]:
-        current = snapshot(claim, obs, constants, rows)
+        current = snapshot(root, claim, obs, constants, rows)
+        native, observed = None, {}
+        if native_obs is not None and native_obs["claim"] == claim["id"]:
+            observed, native = boundary.evaluate(root, claim["_native"], claim["boundary_cases"], native_obs)
         done = {"claim_review": review(claim, current), "proof": proof(claim, obs, constants),
-                "pairing": pairing(claim, obs, constants)}
-        checks = [done.get(c) or check(c, [], unverified=[finding("not_implemented", LATER, "unverified")])
+                "pairing": pairing(claim, obs, constants, native), **observed}
+        checks = [done.get(c) or check(c, [], unverified=[finding("not_observed", NOT_OBSERVED, "unverified")])
                   for c in claim["required_checks"]]
         statuses = {c["status"] for c in checks}
         results.append({"id": claim["id"], "rule": claim["rule"], "requirements": claim["requirements"],
@@ -239,8 +264,9 @@ def evaluate(root, claims_path, observation_path):
         "status": "mismatch" if "mismatch" in statuses else "unverified" if "unverified" in statuses else "match",
         "observation": {"lean_version": obs["lean_version"], "modules": obs["modules"]},
         "claims": results,
-        "limits": "Lean が展開した命題・参照・公理と記録の照合。命題が要求を表すことは人のレビューに依存し、"
-                  "C/Scala 実入口・境界・ハーネスは未検査。",
+        "native": None if native_obs is None else {"claim": native_obs["claim"]},
+        "limits": "Lean が展開した命題・参照・公理と記録の照合、および固定した有限入力での C/Lean/Scala 入口の観測。"
+                  "命題と独立期待値が要求を表すことは人のレビューに依存し、有限入力の一致は全入力での一致を示さない。",
     }
 
 

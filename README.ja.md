@@ -92,16 +92,19 @@ python3 scripts/verify_demo.py --lean-c-only
 2. **Leanから生成していない受入例5件**を実行可能モデルと照合する。
 3. Leanをオラクルとして実行し、在庫・要求数それぞれ0〜16の全289組のC出力を比較する。
 4. Scala の `contract` モジュール（プロトコルの復号と結果型。Kyo なし）を単独でテストし、そこから Kyo や adapter を import するとコンパイルできないことを確認する。
-5. Kyo の `adapter` が同じCバイナリを期限・出力上限付きの別プロセスで起動し、全行をLeanと比較する。使えない出力は未評価（終了 3）で、業務上の拒否や一致にはしない。
+5. Kyo の `adapter` が同じCバイナリを期限・出力上限付きの別プロセスで起動し、全行をLeanと比較する。続けて独立の24件で実行し、期待値と比較する。使えない出力は未評価（終了 3）で、業務上の拒否や一致にはしない。
 
-手順1の後、主張移送の助言行（[ADR 0003](docs/adr/ADR_0003_claim-transfer-and-trust-boundary.md) T1）も出力する。スクリプトの終了コードは変えない。単独でも実行できる：
+最後に主張移送の助言レポート（[ADR 0003](docs/adr/ADR_0003_claim-transfer-and-trust-boundary.md) T1/T2）も出力する。スクリプトの終了コードは変えない。T2 として、C と Lean の入口を明示入力でも実行する。入力は、FR-001 から書き Lean・C から生成していない `example/docs/boundary.json` の24件と、固定 seed の256件（順序を変えて2回）。さらに C 入口の本体を既知の誤りに置き換えた3つのコピーも実行する。`--observations DIR` で実行記録を残せば、レポートを単独で出せる：
 
 ```sh
-(cd example/formal && lake build && lake exe claimaudit SpecBridge.Reservation Oracle) > /tmp/lean-observation.json
-python3 -m specbridge claims example --observation /tmp/lean-observation.json   # 承認されるまで終了 3
+python3 scripts/verify_demo.py --observations /tmp/specbridge-obs
+python3 -m specbridge claims example --observation /tmp/specbridge-obs/lean-observation.json \
+  --native-observation /tmp/specbridge-obs/native-observation.json   # 承認されるまで終了 3
 ```
 
-`claimaudit` は Lean が実際に展開した命題・定義本体・推移的公理と、命題が言及し実行ドライバが到達するパッケージ内定数を出力する。`specbridge claims` はそれを `example/docs/claim-transfer.json` と照合する。命題・モデル定義・要求行が変われば再レビューが必要で、以前の承認は継承しない。定理の欠落、許可外の公理、別定義についての定理、モデルを呼ばないオラクルは `mismatch`。C/Scala の実入口・入力境界・ハーネス制御は T2 まで `unverified` と表示する。
+`claimaudit`（`lake exe claimaudit SpecBridge.Reservation Oracle`）は Lean が実際に展開した命題・定義本体・推移的公理と、命題が言及し実行ドライバが到達するパッケージ内定数を出力する。`specbridge claims` はそれを `example/docs/claim-transfer.json` と照合する。命題・モデル定義・要求行・期待値ファイルが変われば再レビューが必要で、以前の承認は継承しない。定理の欠落、許可外の公理、別定義についての定理、モデルを呼ばないオラクルは `mismatch`。
+
+`--native-observation` を渡すと入口も判定する。`boundary` は各入口の答えを独立期待値と比べ、seed 入力では Lean と C を比べる。uint32 の正規10進でない値は C では `invalid` であるべきで、拒否ではない。入力が `Nat` の Lean はこの表現に縛らない。`harness_control` は2点を確かめる。既知の誤りの `reserve` 本体で C の答えが変わること（ドライバが呼んでいる証拠）と、各誤りを期待値が捉えること。ハーネスが不合格なら `grid` と `boundary` は所見を残したまま `unverified` になる。使えない出力は `unverified` で、拒否にはしない。入口の観測がなければこれらは `unverified`。
 
 これは有限領域での実行照合。一般のCの完全正当性、FFIの安全性、分散ワーカーの耐久性は証明していない。デモは意図的に、証明可能な純粋な計算コアと、別途運用証拠が必要な境界を分けている。
 
