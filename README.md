@@ -2,7 +2,7 @@
 
 English · [日本語](README.ja.md)
 
-## First draft
+## Concept
 
 | Module | Expression | Tool | Responsibility |
 | --- | --- | --- | --- |
