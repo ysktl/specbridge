@@ -138,6 +138,8 @@ def impact_cmd(argv):
     parser.add_argument("--revision", help="expected graph revision")
     parser.add_argument("--base-dependencies")
     parser.add_argument("--base-revision")
+    parser.add_argument("--claims", help="opt-in claim sidecar relative to root (and base, when given)")
+    parser.add_argument("--base-claims", help="previous claim sidecar path; defaults to --claims")
     parser.add_argument("changed", nargs="+", help="changed repository-relative paths")
     parser.add_argument("--config", default="specbridge.json")
     parser.add_argument("--format", choices=("text", "json"), default="text")
@@ -146,7 +148,8 @@ def impact_cmd(argv):
         report = impact(args.root.resolve(strict=True), args.config, args.changed,
                         base=args.base.resolve(strict=True) if args.base else None, base_config=args.base_config,
                         dependencies=args.dependencies, revision=args.revision,
-                        base_dependencies=args.base_dependencies, base_revision=args.base_revision)
+                        base_dependencies=args.base_dependencies, base_revision=args.base_revision,
+                        claims=args.claims, base_claims=args.base_claims)
     except ERRORS as exc:
         print(f"input error: {exc}", file=sys.stderr)
         return 2
@@ -164,6 +167,13 @@ def impact_cmd(argv):
                     print(f'    {reason["role"]}: {reason["file"]}')
             for reason in item["reasons"]:
                 print(f'  {reason["role"]}: {reason["file"]}')
+        for item in report.get("affected_claims", []):
+            print(f'claim {item["id"]} [{item["rule"]}] {", ".join(item["requirements"])} (再確認候補)')
+            if "change" in item:
+                print(f'  {item["change"]}')
+            for side, prefix in ((item, ""), (item.get("previous", {}), "base ")):
+                for reason in side.get("reasons", []):
+                    print(f'  {prefix}{reason["role"]}: {reason["file"]}')
         for path in report["unmapped"]:
             print(f"unmapped (未評価): {path}")
     return 3 if report["unmapped"] else 0

@@ -79,7 +79,9 @@ def lookup(root, config, paths, filename, revision):
 
 
 def impact(root, config, changed, *, base=None, base_config=None, dependencies=None,
-           revision=None, base_dependencies=None, base_revision=None):
+           revision=None, base_dependencies=None, base_revision=None, claims=None, base_claims=None):
+    if base_claims is not None and (base is None or claims is None):
+        raise Invalid("base claims require --base and --claims")
     paths = {normalized(name) for name in changed}
     current, hits = lookup(root, config, paths, dependencies, revision)
     if base is not None:
@@ -100,7 +102,19 @@ def impact(root, config, changed, *, base=None, base_config=None, dependencies=N
                                     "reasons": old["reasons"] if old else []}
     elif any(value is not None for value in (base_config, base_dependencies, base_revision)):
         raise Invalid("base options require --base")
+    claim_results = None
+    if claims is not None:
+        from .claim_impact import affected
+        claim_results = affected(root, config, paths, claims, base=base, base_config=base_config,
+                                 base_filename=base_claims, dependencies=dependencies, revision=revision,
+                                 base_dependencies=base_dependencies, base_revision=base_revision)
     matched = {r["file"] for item in hits.values() for side in (item, item.get("previous", {}))
                for r in side.get("reasons", [])}
-    return {"schema": 1, "check": "impact", "affected": [hits[k] for k in sorted(hits)],
-            "unmapped": sorted(paths - matched)}
+    if claim_results is not None:
+        matched.update(r["file"] for item in claim_results for side in (item, item.get("previous", {}))
+                       for r in side.get("reasons", []))
+    report = {"schema": 1, "check": "impact", "affected": [hits[k] for k in sorted(hits)],
+              "unmapped": sorted(paths - matched)}
+    if claim_results is not None:
+        report["affected_claims"] = claim_results
+    return report

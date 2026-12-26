@@ -80,7 +80,7 @@ def requirement_rows(root, project):
     return rows
 
 
-def load_claims(root, relative):
+def load_claims(root, relative, *, config="specbridge.json"):
     data = exact(json.loads(read_file(root, relative), object_pairs_hook=unique_dict),
                  "schema lean_root claims", "claim transfer")
     if data["schema"] != SCHEMA:
@@ -90,7 +90,7 @@ def load_claims(root, relative):
     lean_root = PurePosixPath(data["lean_root"])
     if not isinstance(data["claims"], list) or not data["claims"]:
         raise Invalid("claims must be a non-empty list")
-    project = load_project(root)
+    project = load_project(root, config)
     seen = set()
     for claim in data["claims"]:
         exact(claim, CLAIM_KEYS, "claim")
