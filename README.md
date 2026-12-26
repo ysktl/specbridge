@@ -1,4 +1,4 @@
-# SpecBridge (working title) v0.3.0.dev0
+# SpecBridge v0.3.0.dev0
 
 English · [日本語](README.ja.md)
 
