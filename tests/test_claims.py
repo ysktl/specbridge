@@ -132,6 +132,90 @@ class ClaimTransferTests(unittest.TestCase):
         self.assertEqual(record["baseline_sha256"], claims.baseline_digest(record["baseline"]))
         self.assertNotIn("approval", record)
 
+    def test_approval_accepts_a_named_reviewer_and_real_leap_day(self):
+        self.approve()
+        self.sidecar["claims"][0]["approval"].update(by="独立レビュー担当", on="2024-02-29")
+        self.assertEqual(self.checks(self.run_claims()[1])["claim_review"], ("match", []))
+
+    def test_invalid_approval_values_are_input_errors(self):
+        cases = [
+            ("by", None), ("by", 7), ("by", ""), ("by", " \t\n"),
+            ("on", None), ("on", 20261226), ("on", ""), ("on", "20261226"),
+            ("on", "2026-2-03"), ("on", "2026-W52-6"), ("on", "2026-12-26T00:00:00Z"),
+            ("on", "2026-02-29"), ("on", "2026-04-31"), ("on", "0000-01-01"),
+            ("baseline_sha256", None), ("baseline_sha256", 7), ("baseline_sha256", ""),
+            ("baseline_sha256", "a" * 63), ("baseline_sha256", "a" * 65),
+            ("baseline_sha256", "g" * 64), ("baseline_sha256", "A" * 64),
+            ("baseline_sha256", "a" * 64 + "\n"),
+        ]
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                self.approve()
+                self.sidecar["claims"][0]["approval"][field] = value
+                code, error = self.run_claims()
+                self.assertEqual(code, 2, error)
+                self.assertIn(f"approval.{field}", error)
+
+    def test_approval_keys_are_strict(self):
+        for kind in ("missing", "unknown", "not an object"):
+            with self.subTest(kind=kind):
+                self.approve()
+                approval = self.sidecar["claims"][0]["approval"]
+                if kind == "missing":
+                    del approval["by"]
+                elif kind == "unknown":
+                    approval["authority"] = "self-declared"
+                else:
+                    self.sidecar["claims"][0]["approval"] = []
+                self.assertEqual(self.run_claims()[0], 2)
+
+    def test_well_formed_but_wrong_approval_digest_is_stale(self):
+        self.approve()
+        self.sidecar["claims"][0]["approval"]["baseline_sha256"] = "0" * 64
+        self.assertEqual(self.checks(self.run_claims()[1])["claim_review"],
+                         ("unverified", ["approval_stale"]))
+
+    def test_boundary_metadata_and_format_changes_require_review(self):
+        path = self.root / "docs/boundary.json"
+        pristine = path.read_text(encoding="utf-8")
+        original = json.loads(pristine)
+        for kind in ("note", "seed", "count", "format"):
+            with self.subTest(kind=kind):
+                self.approve()
+                data = copy.deepcopy(original)
+                if kind == "note":
+                    data["note"] += " Review metadata."
+                elif kind in ("seed", "count"):
+                    data["random"][kind] += 1
+                text = json.dumps(data, ensure_ascii=False, indent=4) + "\n"
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self.checks(self.run_claims()[1])["claim_review"],
+                                 ("unverified", ["expectations_changed"]))
+                code, candidate = self.run_claims("--baseline")
+                self.assertEqual(code, 0)
+                record = candidate["CT-STOCK-FR001"]
+                self.assertNotIn("approval", record)
+                claim = self.sidecar["claims"][0]
+                before = claim["baseline"]
+                claim["baseline"] = record["baseline"]
+                self.assertEqual(self.checks(self.run_claims()[1])["claim_review"],
+                                 ("unverified", ["approval_stale"]))
+                claim["baseline"] = before
+        path.write_text(pristine, encoding="utf-8")
+
+    def test_baseline_digest_is_independent_of_object_key_order(self):
+        baseline = self.sidecar["claims"][0]["baseline"]
+        reordered = dict(reversed(list(baseline.items())))
+        self.assertEqual(claims.baseline_digest(baseline), claims.baseline_digest(reordered))
+
+    def test_v1_approval_does_not_claim_to_bind_check_policy(self):
+        # Expanding the review scope later must be explicit, not a silent v1 digest change.
+        self.approve()
+        claim = self.sidecar["claims"][0]
+        claim["required_checks"] = ["claim_review", "proof"]
+        claim["allowed_axioms"].append("Classical.choice")
+        self.assertEqual(self.checks(self.run_claims()[1])["claim_review"], ("match", []))
+
     def test_invalid_inputs(self):
         cases = {
             "duplicate claim": lambda: self.sidecar["claims"].append(copy.deepcopy(self.sidecar["claims"][0])),

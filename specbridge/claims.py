@@ -4,9 +4,11 @@ Advisory only. A claim is judged per check; a check this phase cannot perform is
 `unverified`, never dropped. Names, hashes and approvals are compared, but none of them is
 treated as evidence that the requirement is satisfied.
 """
+from datetime import date
 import hashlib
 import json
 from pathlib import PurePosixPath
+import re
 
 from . import boundary
 from .core import TABLE_REQ, Invalid, checked_path, exact, load_project, read_file, unique_dict
@@ -32,6 +34,29 @@ def strings(value, where, *, empty=False):
     if len(set(value)) != len(value):
         raise Invalid(f"{where}: duplicate entries")
     return value
+
+
+def validate_approval(approval):
+    """Validate the v1 review record, not the reviewer's identity or authority.
+
+    Keep format validation separate from review(), which binds an approval to the
+    observed baseline. New approval semantics need an explicit schema revision.
+    """
+    if approval is None:
+        return
+    exact(approval, "by on baseline_sha256", "approval")
+    if not isinstance(approval["by"], str) or not approval["by"].strip():
+        raise Invalid("approval.by must be a non-empty reviewer name")
+    on = approval["on"]
+    if not isinstance(on, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", on):
+        raise Invalid("approval.on must be a calendar date in YYYY-MM-DD format")
+    try:
+        date.fromisoformat(on)
+    except ValueError as exc:
+        raise Invalid("approval.on must be a valid calendar date") from exc
+    digest = approval["baseline_sha256"]
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise Invalid("approval.baseline_sha256 must be 64 lowercase hexadecimal characters")
 
 
 def entry(root, lean_root, value, where):
@@ -96,8 +121,7 @@ def load_claims(root, relative):
             base = exact(claim["baseline"], "lean_version requirements declarations expectations", "baseline")
             if any(not isinstance(base[k], dict) for k in ("requirements", "declarations", "expectations")):
                 raise Invalid(f"{claim['id']}: baseline requirements, declarations and expectations must be objects")
-        if claim["approval"] is not None:
-            exact(claim["approval"], "by on baseline_sha256", "approval")
+        validate_approval(claim["approval"])
     return project, data
 
 

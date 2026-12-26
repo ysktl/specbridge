@@ -2,7 +2,7 @@
   "schema": "specbridge.boundary-cases/1",
   "rule": "RULE-STOCK-001",
   "requirements": ["FR-001"],
-  "note": "FR-001 の文面から直接書いた期待値。Lean・C・Scala の出力から生成しない。invalid は cases protocol v1 の入力不正（uint32 の正規10進でない）で、業務上の reject とは別。",
+  "note": "業務結果は FR-001、入力表現の不正は cases protocol v1 に由来する C/Scala 境界の期待値。Lean・C・Scala の出力から生成しない。invalid は uint32 の正規10進でない入力を表し、業務上の reject とは別。Lean の Nat 入力は uint32 に制限しない。",
   "cases": [
     ["B01", "0", "0", "reject"],
     ["B02", "0", "1", "reject"],

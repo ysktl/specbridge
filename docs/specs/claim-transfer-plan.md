@@ -49,9 +49,9 @@ Lean 定義/定理   C入口      Scala公開境界
               G1/G2/G3/G4 独立の判断
 ```
 
-### 4.1 最小マニフェスト（設計例、既存 CLI 未対応）
+### 4.1 最小マニフェスト（当初の設計例）
 
-`specbridge.json` や contract-v1 の必須フィールドに直ちに追加しない。初回は sample のみに opt-in する sidecar を設ける（提案名 `example/docs/claim-transfer.json`）。データ仕様の確定は最初の実装PRで行う。規範・テスト・承認記録の参照先と実証跡を分ける。以下は構造の例であり、内容ハッシュや承認を架空の値で埋めない。
+`specbridge.json` や contract-v1 の必須フィールドに直ちに追加しない。初回は sample のみに opt-in する sidecar を設ける（提案名 `example/docs/claim-transfer.json`）。T1/T2 で実装した期待値と承認の現在の契約は [Claim transfer v1](claim-transfer-v1.md) で確定した。以下は実装前の設計例（CLI 未対応などの記述も当時のもの）であり、現行の契約と CLI は同仕様と README を参照する。規範・テスト・承認記録の参照先と実証跡を分ける。以下は構造の例であり、内容ハッシュや承認を架空の値で埋めない。
 
 ```json
 {

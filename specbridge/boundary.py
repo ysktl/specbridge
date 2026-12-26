@@ -48,6 +48,18 @@ def token_class(token):
     return "uint32" if int(token) <= UINT32_MAX else "nat"
 
 
+def input_class(stock, request):
+    """Classify a pair before business rules; malformed tokens take priority over Nat overflow.
+
+    Shared by explicit and seeded inputs so newly added cases use the same
+    representation policy. Business expectations still come from the reviewed file.
+    """
+    classes = {token_class(stock), token_class(request)}
+    if "malformed" in classes:
+        return "malformed"
+    return "nat" if "nat" in classes else "uint32"
+
+
 def load_cases(root, relative):
     text = read_file(root, relative)
     data = exact(json.loads(text, object_pairs_hook=unique_dict),
@@ -61,6 +73,8 @@ def load_cases(root, relative):
         if (not isinstance(case, list) or len(case) != 4 or any(not isinstance(x, str) for x in case)
                 or not ID.fullmatch(case[0]) or " " in case[1] + case[2] or not ANSWER.fullmatch(case[3])):
             raise Invalid(f"boundary case must be [ID, stock, request, answer]: {case!r}")
+        if case[3] not in ("reject", "invalid") and int(case[3]) > UINT32_MAX:
+            raise Invalid(f"boundary case {case[0]}: expected remaining out of uint32 range")
         if case[0] in seen:
             raise Invalid(f"duplicate boundary case {case[0]}")
         seen.add(case[0])
@@ -233,8 +247,12 @@ def boundary_check(data, obs):
         # The model's input is Nat: a value that fits Nat but not uint32 is outside the C representation
         # only, so the independent `invalid` there speaks for the C entry, not for the model.
         want = {i: a for i, a in expected.items()
-                if side == "c" or "nat" not in map(token_class, tokens[i])}
+                if side == "c" or input_class(*tokens[i]) != "nat"}
         out += [dict(f, side=side) for f in compare(want, got, f"expected ({side})")]
+        if side == "lean":
+            out += [finding("model_input_violation", f"{i}: Lean が Nat の入力を invalid とした",
+                            case_id=i, side=side)
+                    for i in expected if input_class(*tokens[i]) == "nat" and got.get(i) == "invalid"]
     rand = random_cases(data["random"])
     ids = [c[0] for c in rand]
     order = [c[0] for c in reordered(rand, data["random"])]
@@ -258,10 +276,10 @@ def boundary_check(data, obs):
         for case_id, stock, request in rand:
             if case_id not in lean or case_id not in c:
                 continue
-            classes = {token_class(stock), token_class(request)}
-            if "malformed" in classes:
+            kind = input_class(stock, request)
+            if kind == "malformed":
                 want_c, want_lean = "invalid", "invalid"
-            elif "nat" in classes:
+            elif kind == "nat":
                 want_c, want_lean = "invalid", None
                 if lean[case_id] == "invalid":
                     out.append(finding("model_input_violation", f"{case_id}: Lean が Nat の入力を invalid とした",

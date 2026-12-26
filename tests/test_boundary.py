@@ -90,6 +90,22 @@ class BoundaryTests(unittest.TestCase):
         lean = answers(self.native["runs"]["cases.lean"]["stdout"])
         self.assertEqual((lean["B15"], lean["B17"], lean["B18"]), ("reject", "reject", "invalid"))
 
+    def test_explicit_nat_input_cannot_be_invalid_in_the_model(self):
+        self.edit("cases.lean", B15="invalid")
+        self.assertEqual(self.codes(self.checks()["boundary"]), ("mismatch", ["model_input_violation"]))
+
+    def test_added_case_checks_malformed_tokens_even_with_nat_overflow(self):
+        # Adding a case must not mistake malformed + Nat overflow for a valid Nat pair.
+        data = boundary.load_cases(self.root, "docs/boundary.json")[0]
+        data["cases"].append(["B25", "4294967296", "-1", "invalid"])
+        for side in ("c", "lean"):
+            self.native["runs"][f"cases.{side}"]["stdout"] += "B25 invalid\n"
+        self.assertEqual(self.codes(boundary.boundary_check(data, self.native)), ("match", []))
+        self.edit("cases.lean", B25="reject")
+        result = boundary.boundary_check(data, self.native)
+        self.assertEqual(self.codes(result), ("mismatch", ["independent_mismatch"]))
+        self.assertEqual([(f["side"], f["case_id"]) for f in result["findings"]], [("lean", "B25")])
+
     def test_tr06_shared_weakening_agrees_across_entries_but_not_with_independent_answers(self):
         for run in ("cases.c", "cases.lean"):
             self.edit(run, B10="16", B11="0")  # Lean and C both moved the bound to 17
@@ -239,10 +255,31 @@ class BoundaryTests(unittest.TestCase):
         pristine = path.read_text(encoding="utf-8")
         for label, old, new in (("duplicate id", '"B02", "0", "1"', '"B01", "0", "1"'),
                                 ("unknown answer", '"B01", "0", "0", "reject"', '"B01", "0", "0", "no"'),
-                                ("space in token", '"B01", "0", "0"', '"B01", "0 0", "0"')):
+                                ("space in token", '"B01", "0", "0"', '"B01", "0 0", "0"'),
+                                ("expected remaining overflow", '"B07", "16", "16", "0"',
+                                 '"B07", "16", "16", "4294967296"'),
+                                ("unknown schema", 'specbridge.boundary-cases/1', 'specbridge.boundary-cases/2'),
+                                ("unknown field", '"note":', '"extension": true, "note":')):
             with self.subTest(label):
                 path.write_text(pristine.replace(old, new), encoding="utf-8")
                 self.assertEqual(self.run_claims()[0], 2)
+
+
+class InputClassificationTests(unittest.TestCase):
+    def test_representation_classes_and_precedence(self):
+        cases = [
+            ("0", "4294967295", "uint32"),
+            ("4294967296", "1", "nat"),
+            ("18446744073709551617", "4294967296", "nat"),
+            ("01", "1", "malformed"), ("+1", "1", "malformed"),
+            ("1.0", "1", "malformed"), ("0x10", "1", "malformed"),
+            ("", "1", "malformed"), ("١", "1", "malformed"),
+            ("4294967296", "-1", "malformed"),
+        ]
+        for stock, request, expected in cases:
+            with self.subTest(stock=stock, request=request):
+                self.assertEqual(boundary.input_class(stock, request), expected)
+                self.assertEqual(boundary.input_class(request, stock), expected)
 
 
 if __name__ == "__main__":

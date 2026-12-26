@@ -1,7 +1,7 @@
 {
   "schema": "specbridge.native-observation/1",
   "claim": "CT-STOCK-FR001",
-  "cases_sha256": "bb03d3e3665150e775c6a2fe403a3f39cc177923b3654922607a5f08e5c92076",
+  "cases_sha256": "2742507e7f5c2363e877693c19b4f0aec36c7587cf9d9338e8efe107a3f89aed",
   "native_sha256": "d626da6811f4ca4953edd35cd48e6b79fbb9c0e9a89bacbace0a7314ab65ce13",
   "runs": {
     "grid.lean": {

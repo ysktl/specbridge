@@ -104,6 +104,8 @@ python3 -m specbridge claims example --observation /tmp/specbridge-obs/lean-obse
 
 `claimaudit`（`lake exe claimaudit SpecBridge.Reservation Oracle`）は Lean が実際に展開した命題・定義本体・推移的公理と、命題が言及し実行ドライバが到達するパッケージ内定数を出力する。`specbridge claims` はそれを `example/docs/claim-transfer.json` と照合する。命題・モデル定義・要求行・期待値ファイルが変われば再レビューが必要で、以前の承認は継承しない。定理の欠落、許可外の公理、別定義についての定理、モデルを呼ばないオラクルは `mismatch`。
 
+期待値と人の承認の確定仕様・更新手順・段階的な拡張方針は [Claim transfer v1](docs/specs/claim-transfer-v1.md) を参照。承認は baseline の内容レビューに限り、検証ポリシー全体やリリースの承認ではない。
+
 `--native-observation` を渡すと入口も判定する。`boundary` は各入口の答えを独立期待値と比べ、seed 入力では Lean と C を比べる。uint32 の正規10進でない値は C では `invalid` であるべきで、拒否ではない。入力が `Nat` の Lean はこの表現に縛らない。`harness_control` は2点を確かめる。既知の誤りの `reserve` 本体で C の答えが変わること（ドライバが呼んでいる証拠）と、各誤りを期待値が捉えること。ハーネスが不合格なら `grid` と `boundary` は所見を残したまま `unverified` になる。使えない出力は `unverified` で、拒否にはしない。入口の観測がなければこれらは `unverified`。
 
 これは有限領域での実行照合。一般のCの完全正当性、FFIの安全性、分散ワーカーの耐久性は証明していない。デモは意図的に、証明可能な純粋な計算コアと、別途運用証拠が必要な境界を分けている。

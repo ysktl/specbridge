@@ -93,3 +93,17 @@ TR05のフローでは現行Cのmainは入力を受け付けないため将来�
 ## 6. 実装開始条件と再現
 
 現状の再現方法は [README](../../README.md) と [既存検証結果](verification.md) に従う。追加ハーネスや sidecar の実行コマンドは T1/T2 で実装してから記載する。未存在のCLIを既存機能として案内しない。実装と検証を分け、最新コミットとレビュー版を固定してレポートを保存する。合成データ以外・実配備・依存や権限の拡大は別判断。既存 CI の全件実行を継続し、PoC合格とマージ・リリース承認は別とする。
+
+
+## 7. v1 契約の確定と回帰検証（2026-12-26）
+
+[Claim transfer v1](claim-transfer-v1.md) に期待値の根拠（FR-001 と cases protocol）、C/Scala と Lean の表現域、baseline の承認範囲、再レビュー手順、段階的な拡張方針を固定した。ADR 全体の採用・T3 完了・期待値の人によるレビュー完了とは区別する。
+
+- `approval` の形式検証を内容照合から分離。空の承認者、存在しない日付、非正規のダイジェストなどは入力不正（終了 2）。形式が正しく内容だけ古い承認は従来どおり未評価。
+- 固定ケースと seed 入力で入力分類を共通化。固定ケースを追加した際、Nat 超過と非正規トークンが混在しても Lean の `invalid` を検査する。Nat のみの入力を Lean が `invalid` とする場合も不一致。期待残数の uint32 超過は入力不正。
+- `boundary.json` は24件・seed・件数・期待値を変更せず note の根拠説明だけ更新。baseline の期待値ハッシュを更新し、保存済み fixture は同じ入力・観測結果のままメタデータのハッシュだけ合わせた。`approval` は `null` のまま。実行し直した観測でも確認した。
+- 単体テスト **116 → 126件、全件成功**。承認の形式・失効、note/seed/count/整形変更による再レビュー、baseline 候補が承認を生成しないこと、入力分類の優先順、ケース追加時の検査、未知の schema / フィールド拒否を確認。
+- `python3 -m specbridge example`: 設計リント成功。
+- `python3 scripts/verify_demo.py --incremental --observations /tmp/specbridge-v1-obs`: 成功。Lean の2定理・5受入例、C/Lean の289組、Scala contract の単独検証と依存禁止、Scala adapter の289組・独立24件を維持。助言レポートは `proof` / `pairing` / `grid` / `boundary` / `harness_control` がすべて `match`、`claim_review` のみ未承認で `unverified`。
+
+上記はローカルでの CI 相当コマンドの実行結果であり、GitHub Actions の実行結果ではない。CI 定義・依存・ゲート化は変更していない。将来の追加は v1 のケース／検査単位で進め、承認範囲や形式の破壊的変更は明示的な schema 移行と再レビューを必要とする。
