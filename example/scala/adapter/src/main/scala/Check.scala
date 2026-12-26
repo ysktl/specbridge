@@ -1,7 +1,7 @@
 package specbridge.adapter
 
 import kyo.{IO, KyoApp}
-import specbridge.contract.{Grid, Report, Status}
+import specbridge.contract.{Cases, Grid, Report, Status}
 import java.io.{ByteArrayOutputStream, IOException}
 import java.nio.file.{Files, Path}
 import java.util.concurrent.TimeUnit
@@ -15,14 +15,14 @@ enum PortFailure:
   case NonZeroExit(code: Int)
   case CleanupFailed
 
-/** Produces one complete protocol v1 output. Never retried: a failed attempt's side effects are unknown. */
+/** Produces one complete protocol v1 output (grid or cases). Never retried: a failed attempt's side effects are unknown. */
 trait NativePort:
-  def grid(): Either[PortFailure, Array[Byte]]
+  def output(): Either[PortFailure, Array[Byte]]
 
 /** Runs one trusted local executable with no shell, no environment and no stdin. */
 final class ProcessNative(command: Seq[String], timeoutSeconds: Long = 5, outputLimit: Int = 32768)
     extends NativePort:
-  def grid(): Either[PortFailure, Array[Byte]] =
+  def output(): Either[PortFailure, Array[Byte]] =
     val builder = new ProcessBuilder(command*).redirectError(ProcessBuilder.Redirect.DISCARD)
     builder.environment().clear()
     val child =
@@ -69,19 +69,27 @@ final class ProcessNative(command: Seq[String], timeoutSeconds: Long = 5, output
 object Check extends KyoApp:
   /** Reads the oracle before running the port so a broken oracle is reported as Invalid input. */
   def verify(port: NativePort, oracle: Path): Report =
-    val expected =
-      try Right(Files.readAllBytes(oracle))
-      catch case e: IOException => Left(e.getMessage)
-    expected match
-      case Left(reason) => Report.invalid(Grid.keys.length, s"oracle unreadable: $reason")
-      case Right(want) =>
-        port.grid() match
-          case Left(failure) => Report.unverified(Grid.keys.length, s"implementation not observed: $failure")
-          case Right(got) => Grid.verify(want, got)
+    observe(port, oracle, Grid.keys.length)(Grid.verify)
 
-  def render(report: Report): Seq[String] =
+  /** Explicit inputs: the port runs the executable on a cases file; `expected` holds independent answers. */
+  def verifyCases(port: NativePort, expected: Path): Report =
+    observe(port, expected, 0)(Cases.verify)
+
+  private def observe(port: NativePort, expected: Path, size: Int)(compare: (Array[Byte], Array[Byte]) => Report)
+      : Report =
+    val want =
+      try Right(Files.readAllBytes(expected))
+      catch case e: IOException => Left(e.getMessage)
+    want match
+      case Left(reason) => Report.invalid(size, s"expectations unreadable: $reason")
+      case Right(want) =>
+        port.output() match
+          case Left(failure) => Report.unverified(size, s"implementation not observed: $failure")
+          case Right(got) => compare(want, got)
+
+  def render(report: Report, against: String = "Lean"): Seq[String] =
     val summary = report.status match
-      case Status.Match => s"Scala/Kyo adapter: ${report.matched} cases matched Lean."
+      case Status.Match => s"Scala/Kyo adapter: ${report.matched} cases matched $against."
       case status => s"Scala/Kyo adapter: ${status.toString.toLowerCase} (${report.matched}/${report.expected} matched)"
     val shown = report.findings.take(10).map { f =>
       val key = f.key.fold("")((s, r) => s" [$s $r]")
@@ -92,13 +100,20 @@ object Check extends KyoApp:
 
   run {
     IO {
-      val code = if args.length != 2 then
-        System.err.println("usage: Check <native-executable> <lean-oracle-output>")
-        Status.Invalid.exitCode
-      else
-        val report = verify(ProcessNative(Seq(Path.of(args(0)).toAbsolutePath.toString)), Path.of(args(1)))
-        render(report).foreach(println)
-        report.status.exitCode
+      val code = args.toSeq match
+        case Seq(native, oracle) =>
+          val report = verify(ProcessNative(Seq(Path.of(native).toAbsolutePath.toString)), Path.of(oracle))
+          render(report).foreach(println)
+          report.status.exitCode
+        case Seq("cases", native, input, expected) =>
+          val command = Seq(Path.of(native).toAbsolutePath.toString, "cases", Path.of(input).toAbsolutePath.toString)
+          val report = verifyCases(ProcessNative(command), Path.of(expected))
+          render(report, "the independent expectations").foreach(println)
+          report.status.exitCode
+        case _ =>
+          System.err.println("usage: Check <native-executable> <lean-oracle-output>\n" +
+            "       Check cases <native-executable> <cases-input> <expected-answers>")
+          Status.Invalid.exitCode
       if code != 0 then sys.exit(code)
     }
   }

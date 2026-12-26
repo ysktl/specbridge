@@ -50,7 +50,7 @@ class ClaimTransferTests(unittest.TestCase):
         self.assertEqual(checks["proof"], ("match", []))
         self.assertEqual(checks["pairing"], ("unverified", ["native_unpaired"]))
         for later in ("grid", "boundary", "harness_control"):
-            self.assertEqual(checks[later], ("unverified", ["not_implemented"]))
+            self.assertEqual(checks[later], ("unverified", ["not_observed"]))
 
     def approve(self):
         digest = claims.baseline_digest(self.sidecar["claims"][0]["baseline"])

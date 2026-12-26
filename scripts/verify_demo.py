@@ -11,7 +11,10 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from specbridge import claims  # noqa: E402
+from specbridge import boundary, claims  # noqa: E402
+CLAIM = "CT-STOCK-FR001"
+CASES = "docs/boundary.json"
+NATIVE = "native/reserve.c"
 POLICY = {"SpecBridge.reserve_sound", "SpecBridge.reserve_complete"}
 AXIOMS = {"propext", "Quot.sound"}
 BOUNDARY_ERRORS = ("Not found: kyo", "value adapter is not a member of specbridge")
@@ -21,6 +24,17 @@ PROOF_LINE = re.compile(r"'(SpecBridge\.[A-Za-z_]+)' (?:depends on axioms: \[([^
 def run(argv, *, cwd, timeout=60):
     proc = subprocess.run(argv, cwd=cwd, timeout=timeout, check=True, capture_output=True, text=True)
     return proc.stdout
+
+
+def observe(argv, *, cwd, timeout=60):
+    """A run whose exit code and output are evidence, not a reason to stop."""
+    proc = subprocess.run(argv, cwd=cwd, timeout=timeout, capture_output=True, text=True)
+    return {"exit": proc.returncode, "stdout": proc.stdout}
+
+
+def compile_c(source, out, cwd):
+    run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2",
+         str(source), "-o", str(out)], cwd=cwd)
 
 
 def audit(log):
@@ -59,6 +73,7 @@ def main():
     p.add_argument("--scala-cli-jar", type=Path, help="use java -jar instead of a scala-cli executable")
     p.add_argument("--lean-c-only", action="store_true", help="explicitly omit Scala/Kyo verification")
     p.add_argument("--incremental", action="store_true", help="reuse Lake build outputs in example/formal")
+    p.add_argument("--observations", type=Path, help="keep the Lean and native observations in this directory")
     opts = p.parse_args()
     with TemporaryDirectory(prefix="specbridge-demo-") as tmp:
         temp = Path(tmp)
@@ -68,43 +83,79 @@ def main():
         build_log = run(["lake", "build"], cwd=formal, timeout=180)
         audit(build_log)
         print("Lean: checked 2 named theorems and their transitive axiom allowlist.", flush=True)
-        report_claims(formal, temp)
         lean = run(["lake", "exe", "oracle"], cwd=formal)
         check_acceptance(lean)
         print("Lean model matches 5 independently specified acceptance examples.", flush=True)
         oracle.write_text(lean, encoding="utf-8")
-        run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
-             "-pedantic", "-O2", str(ROOT / "example/native/reserve.c"),
-             "-o", str(native)], cwd=temp)
+        compile_c(ROOT / "example" / NATIVE, native, temp)
         c_output = run([str(native)], cwd=temp)
         if len(lean.splitlines()) != 289 or c_output != lean:
             raise RuntimeError("Lean/C output mismatch or incomplete grid")
         print("C: all 289 rows match Lean's executable model.", flush=True)
+        evidence = observe_native(formal, temp, native, lean, c_output)
         if opts.lean_c_only:
             print("Scala/Kyo: NOT RUN (explicit --lean-c-only).")
-            return
-        cli = ["java", "-jar", str(opts.scala_cli_jar.resolve())] if opts.scala_cli_jar else ["scala-cli"]
-        out = verify_scala(cli, temp, native, oracle)
-        print(out.strip())
+        else:
+            cli = ["java", "-jar", str(opts.scala_cli_jar.resolve())] if opts.scala_cli_jar else ["scala-cli"]
+            out, cases = verify_scala(cli, temp, native, oracle)
+            print(out.strip())
+            print(cases["stdout"].strip() or f"Scala/Kyo adapter (cases): exit {cases['exit']}", flush=True)
+            evidence["scala"] = {"grid": {"exit": 0, "stdout": out}, "cases": cases}
+        report_claims(formal, opts.observations or temp, evidence)
 
 
-def report_claims(formal, temp):
-    """ADR 0003 T1, advisory: prints the claim-transfer status without changing this script's verdict."""
-    observation = temp / "lean-observation.json"
+def observe_native(formal, temp, native, lean_grid, c_grid):
+    """ADR 0003 T2: run the C and Lean entries on explicit inputs and on known-wrong copies of the C entry.
+
+    Records what happened; judging it is specbridge.boundary's job, so a failed run here is evidence too."""
+    example = ROOT / "example"
+    data, digest = boundary.load_cases(example, CASES)
+    source = (example / NATIVE).read_text(encoding="utf-8")
+    files = {}
+    for name, text in boundary.inputs(data).items():
+        files[name] = temp / f"{name}.txt"
+        files[name].write_text(text, encoding="utf-8")
+    runs = {"grid.lean": {"exit": 0, "stdout": lean_grid}, "grid.c": {"exit": 0, "stdout": c_grid}}
+    for name, path in files.items():
+        runs[f"{name}.lean"] = observe(["lake", "exe", "oracle", "cases", str(path)], cwd=formal)
+        runs[f"{name}.c"] = observe([str(native), "cases", str(path)], cwd=temp)
+    controls = {}
+    for control in boundary.CONTROLS:
+        text = boundary.control_source(source, control)
+        if text is None:
+            continue  # reported as control_unappliable; never applied to a guessed location
+        variant = temp / f"control-{control}.c"
+        variant.write_text(text, encoding="utf-8")
+        compile_c(variant, temp / f"control-{control}", temp)
+        controls[control] = observe([str(temp / f"control-{control}"), "cases", str(files["cases"])], cwd=temp)
+    (temp / "cases-expected.txt").write_text("".join(f"{c[0]} {c[3]}\n" for c in data["cases"]), encoding="utf-8")
+    return {"schema": boundary.NATIVE, "claim": CLAIM, "cases_sha256": digest,
+            "native_sha256": boundary.sha256(source), "runs": runs, "controls": controls, "scala": None}
+
+
+def report_claims(formal, out, evidence):
+    """ADR 0003 T1/T2, advisory: prints the claim-transfer status without changing this script's verdict."""
+    out.mkdir(parents=True, exist_ok=True)
+    observation = out / "lean-observation.json"
     observation.write_text(run(["lake", "exe", "claimaudit", "SpecBridge.Reservation", "Oracle"], cwd=formal),
                            encoding="utf-8")
+    native = out / "native-observation.json"
+    native.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     try:
-        report = claims.evaluate(ROOT / "example", "docs/claim-transfer.json", observation)
+        report = claims.evaluate(ROOT / "example", "docs/claim-transfer.json", observation, native)
     except (OSError, ValueError) as exc:
         print(f"Claim transfer (advisory): invalid input: {exc}", flush=True)
         return
     for claim in report["claims"]:
         summary = ", ".join(f'{c["id"]}={c["status"]}' for c in claim["checks"])
         print(f'Claim transfer (advisory): {claim["id"]} {claim["status"]}: {summary}', flush=True)
+        for c in claim["checks"]:
+            for f in c["findings"] if c["id"] != "claim_review" else ():
+                print(f'  {c["id"]} {f["severity"]} {f["code"]}: {f["detail"]}', flush=True)
 
 
 def verify_scala(cli, temp, native, oracle):
-    """Run the contract alone, prove it cannot reach Kyo or the adapter, then run the adapter."""
+    """Run the contract alone, prove it cannot reach Kyo or the adapter, then run the adapter on both inputs."""
     scala = shutil.copytree(ROOT / "example/scala", temp / "scala",
                             ignore=shutil.ignore_patterns("target", ".scala-build", ".bsp"))
     run(cli + ["test", "--server=false", "contract"], cwd=scala, timeout=300)
@@ -124,7 +175,9 @@ def verify_scala(cli, temp, native, oracle):
               cwd=scala, timeout=300)
     if "Scala/Kyo adapter: 289 cases matched Lean." not in out:
         raise RuntimeError(f"missing Scala/Kyo completion marker: {out}")
-    return out
+    cases = observe(cli + ["run", "--server=false", "contract", "adapter", "--", "cases", str(native),
+                           str(temp / "cases.txt"), str(temp / "cases-expected.txt")], cwd=scala, timeout=300)
+    return out, cases
 
 
 if __name__ == "__main__":

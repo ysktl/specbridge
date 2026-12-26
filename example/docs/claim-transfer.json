@@ -14,6 +14,7 @@
       ],
       "model_entry": "formal/SpecBridge/Reservation.lean#SpecBridge.reserve",
       "oracle_entry": "formal/Oracle.lean#main",
+      "boundary_cases": "docs/boundary.json",
       "allowed_axioms": [
         "propext",
         "Quot.sound"
@@ -46,6 +47,9 @@
             "type": "∀ (stock request : Nat),\n  0 < request ∧ request ≤ stock ∧ stock ≤ 16 → SpecBridge.reserve stock request = some (stock - request)",
             "type_sha256": "6d6329549c15d5144c7c8886d85c482bd78f6177f0d179e6d18bebafb49138b8"
           }
+        },
+        "expectations": {
+          "docs/boundary.json": "bb03d3e3665150e775c6a2fe403a3f39cc177923b3654922607a5f08e5c92076"
         }
       },
       "approval": null

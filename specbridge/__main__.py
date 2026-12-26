@@ -239,18 +239,21 @@ def claims_cmd(argv):
     from . import claims
     parser = argparse.ArgumentParser(
         prog="specbridge claims",
-        description="Advisory claim-transfer report (ADR 0003 T1): declared claims against Lean's observed "
-                    "statements. Exit: 0 match, 1 mismatch, 2 invalid input, 3 unverified.")
+        description="Advisory claim-transfer report (ADR 0003 T1/T2): declared claims against Lean's observed "
+                    "statements and, if given, the C/Scala entries' observed answers. Exit: 0 match, 1 mismatch, 2 invalid input, 3 unverified.")
     parser.add_argument("root", type=Path, help="project root")
     parser.add_argument("--observation", required=True, type=Path,
                         help="output of `lake exe claimaudit MODULE...` (local file)")
+    parser.add_argument("--native-observation", type=Path,
+                        help="native observation written by scripts/verify_demo.py (local file)")
     parser.add_argument("--claims", default="docs/claim-transfer.json", help="root-relative claim sidecar")
     parser.add_argument("--baseline", action="store_true",
                         help="print the observed statements as new baselines for review (does not approve)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(argv)
     try:
-        report = claims.evaluate(args.root.resolve(strict=True), args.claims, args.observation.resolve(strict=True))
+        report = claims.evaluate(args.root.resolve(strict=True), args.claims, args.observation.resolve(strict=True),
+                                 args.native_observation and args.native_observation.resolve(strict=True))
     except ERRORS as exc:
         print(f"input error: {exc}", file=sys.stderr)
         return 2
