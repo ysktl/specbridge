@@ -107,3 +107,24 @@ TR05のフローでは現行Cのmainは入力を受け付けないため将来�
 - `python3 scripts/verify_demo.py --incremental --observations /tmp/specbridge-v1-obs`: 成功。Lean の2定理・5受入例、C/Lean の289組、Scala contract の単独検証と依存禁止、Scala adapter の289組・独立24件を維持。助言レポートは `proof` / `pairing` / `grid` / `boundary` / `harness_control` がすべて `match`、`claim_review` のみ未承認で `unverified`。
 
 上記はローカルでの CI 相当コマンドの実行結果であり、GitHub Actions の実行結果ではない。CI 定義・依存・ゲート化は変更していない。将来の追加は v1 のケース／検査単位で進め、承認範囲や形式の破壊的変更は明示的な schema 移行と再レビューを必要とする。
+
+
+## 8. T3 の最初の増分: 主張単位の変更影響（2026-12-26）
+
+基準版 `c399b54`（PR #16: v1 契約確定）。同 PR は GitHub Actions の tests / demo / refresh がすべて成功し、マージ後の main CI も成功した。T3 全体ではなく、P2 の変更影響への opt-in 接続のみを実施。
+
+実装は `specbridge impact --claims docs/claim-transfer.json`。現在と基準版の期待値・sidecar・モデル／オラクル入口・既存 rule 入力、および明示された推移的依存から `affected_claims` を返す。`--base-claims` で旧名を指定できる。承認の範囲・形式・ダイジェストは変更せず、承認の更新や検査の省略は行わない。既定の impact 出力も変更しない。
+
+ローカルの検証結果:
+
+- 単体テスト **126 → 140件、全件成功**（追加14件: `tests/test_claim_impact.py`）。固定期待値の変更、sidecar の変更、旧パスのみの照合、claim ID の追加／削除、個別期待値、依存一覧の明示がない場合の未登録、入力不正と既定互換性を確認。
+- `python3 -m specbridge example`: 成功。
+- `python3 scripts/verify_demo.py --incremental --observations /tmp/specbridge-t3-obs`: 成功。2定理・5受入例・289組・Scala 単独検証と依存禁止・adapter 289組／24件を維持。`claim_review` のみ未承認、他5検査はすべて `match`。
+
+残タスクを分離する:
+
+1. **T3 実行レシート**: 対象コミット・dirty 状態、実行入力列と実行物・ツールチェーン、保存した観測と証拠本体の対応を記録／照合する。期限・版・参照漏れ（TR11）を検査する。
+2. **P2/P3 との接続**: evidence registry と運用証跡に対応づけ、FR-002 の有限履歴を FR-001 の純粋な定理の成果と混同しない（TR12）。今回の impact は候補の逆引きのみ。
+3. **独立性・真正性**: 基準版・権限分離・証拠保管による TR13 の扱い。今回のパス対応や SHA-256 だけでは偽造を防がない。
+4. **人のレビューと計測**: 期待値の独立した人の承認、冷／温 CI とレビュー負担の比較は未完了。エージェントが approval を代行しない。
+5. **T4 は条件付き**: 別 context・実行系への一般化は、上記の評価後に必要性を判断する。
